@@ -20,6 +20,12 @@
       "default": true,
       "description": "Draw the decorative frames around location cards."
     },
+    "card_border_style": {
+      "type": "string",
+      "enum": ["classic", "tooltip"],
+      "default": "classic",
+      "description": "Frame used for location and spawn group cards when card borders are enabled."
+    },
     "card_layout": {
       "type": "string",
       "enum": ["row", "tiles"],

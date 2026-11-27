@@ -147,7 +147,7 @@ async function loadArt(){
   if(artLoading)return artLoading;
   artLoading=(async()=>{
     bundled=await loadDefaults();
-    await Promise.all(['card','card_expanded','card_tile','card_tile_expanded','card_fallback','default','random','plains','village','disconnect','disconnect_highlighted','select','select_highlighted','unselect','unselect_highlighted','button','button_highlighted','button_disabled','tab_button','tab_button_selected','empty_slot','send_request','shop','tab_top_selected_1','tab_top_selected_2','tab_top_unselected_1','experience_bar_background','experience_bar_progress'].map(async name=>{
+    await Promise.all(['card','card_expanded','card_tile','card_tile_expanded','card_tooltip','card_fallback','default','random','plains','village','disconnect','disconnect_highlighted','select','select_highlighted','unselect','unselect_highlighted','button','button_highlighted','button_disabled','tab_button','tab_button_selected','empty_slot','send_request','shop','tab_top_selected_1','tab_top_selected_2','tab_top_unselected_1','experience_bar_background','experience_bar_progress'].map(async name=>{
       const image=new Image();image.src=name.startsWith('button')?new URL('../../kit/assets/widget/'+name+'.png',base):new URL((name==='shop'?'../../kit/assets/shop.png?v=2':name+'.png'),base);await image.decode();images.set(name,image);
     }));
     const bar=images.get('experience_bar_progress'),red=document.createElement('canvas');
@@ -198,13 +198,27 @@ function cardTransform(x,y,scale,height,tilt=0){
 function spawnText(key,...args){
   return bundled.translations['screen.kingdomsheritage.spawn_'+key].replace(/%(?:(\d+)\$)?s/g,(_,index)=>String(args[index===undefined?0:Number(index)-1]));
 }
-function drawCard(spawn,x,y,scale,details=false,alpha=1,picture=cover(spawn),borders=true){
-  const height=details.height??192,tiled=height===128,inset=borders&&picture!==images.get('card_fallback')?4:0;
+function drawTooltipFrame(image,width,height){
+  const inset=2;
+  for(let row=0;row<3;row++){
+    const y=row===2?height-inset:row*inset,v=row===2?192-inset:row*inset;
+    const targetHeight=row===1?height-2*inset:inset,sourceHeight=row===1?192-2*inset:inset;
+    ctx.drawImage(image,0,v,inset,sourceHeight,0,y,inset,targetHeight);
+    ctx.drawImage(image,128-inset,v,inset,sourceHeight,width-inset,y,inset,targetHeight);
+    if(row!==1)ctx.drawImage(image,inset,v,128-2*inset,sourceHeight,inset,y,width-2*inset,targetHeight);
+  }
+}
+function drawCard(spawn,x,y,scale,details=false,alpha=1,picture=cover(spawn),borders=true,borderStyle='classic'){
+  const height=details.height??192,tiled=height===128,tooltipBorder=borders&&borderStyle==='tooltip';
+  const inset=tooltipBorder?2:borders&&picture!==images.get('card_fallback')?4:0;
   ctx.save();cardTransform(x,y,scale,height,details.tilt);ctx.globalAlpha=alpha;
   const trim=(192-height)/2/(192-2*inset)*picture.height;
   ctx.drawImage(picture,0,trim,picture.width,picture.height-2*trim,inset,inset,128-2*inset,height-2*inset);
   const frameWidth=Math.round(details.width??128);
-  if(!borders){if(frameWidth>128)rect(128,0,frameWidth-128,height,'rgba(0,0,0,.6)');}
+  if(tooltipBorder){
+    if(frameWidth>128)rect(126,2,frameWidth-128,height-4,'rgba(16,18,23,.902)');
+    drawTooltipFrame(images.get('card_tooltip'),frameWidth,height);
+  }else if(!borders){if(frameWidth>128)rect(128,0,frameWidth-128,height,'rgba(0,0,0,.6)');}
   else if(frameWidth===128)ctx.drawImage(images.get(tiled?'card_tile':'card'),0,0);else{
     const image=images.get(tiled?'card_tile_expanded':'card_expanded');
     ctx.drawImage(image,0,0,frameWidth-3,height,0,0,frameWidth-3,height);
@@ -237,7 +251,7 @@ function drawCard(spawn,x,y,scale,details=false,alpha=1,picture=cover(spawn),bor
   ctx.restore();ctx.globalAlpha=1;
 }
 const cardPreviews=new WeakMap();
-async function cardPreview(target,spawn,pictureData,borders=true,tiled=false){
+async function cardPreview(target,spawn,pictureData,borders=true,tiled=false,borderStyle='classic'){
   let preview=cardPreviews.get(target);
   if(!preview){const context=target.getContext('2d');if(!context)throw new Error('Card preview is unavailable in this browser.');preview={context,renderer:new HeritageCanvas(context)};cardPreviews.set(target,preview);}
   const request={};preview.request=request;
@@ -251,7 +265,7 @@ async function cardPreview(target,spawn,pictureData,borders=true,tiled=false){
   const previousContext=ctx,previousRenderer=renderer;
   try{
     ctx=preview.context;renderer=preview.renderer;target.width=256;target.height=tiled?256:384;ctx.imageSmoothingEnabled=false;ctx.scale(2,2);
-    drawCard(spawn,0,0,1,{height:tiled?128:192},1,picture,borders);
+    drawCard(spawn,0,0,1,{height:tiled?128:192},1,picture,borders,borderStyle);
   }finally{ctx=previousContext;renderer=previousRenderer;}
   return {fallback:picture===images.get('card_fallback')};
 }
@@ -311,7 +325,7 @@ async function monitorPreview(target,{selectKit}={}){
       return {id,after,x:(after?right:pose.x)/view.guiWidth*box.width,y:pose.y/view.guiHeight*box.height,height:pose.height*pose.scale/view.guiHeight*box.height};
     },
     needsResourcePack(spawn,data){return !!spawn?.image&&!uploaded.has(data)&&cover(spawn)===images.get('card_fallback');},
-    draw({spawns,selectedId,cardBorders=true,cardLayout='row',cardsPerPage,guiScale=3,width:pixelWidth=1920,height:pixelHeight=1080,phase='cards',expanded=false,page=null,intro,time=0,names={},pictureData,kit,kits=[],kitIndex=0,kitCount=1,inventoryMode='player',kitPreview='inventory'}){
+    draw({spawns,selectedId,cardBorders=true,cardBorderStyle='classic',cardLayout='row',cardsPerPage,guiScale=3,width:pixelWidth=1920,height:pixelHeight=1080,phase='cards',expanded=false,page=null,intro,time=0,names={},pictureData,kit,kits=[],kitIndex=0,kitCount=1,inventoryMode='player',kitPreview='inventory'}){
       if(target.width!==pixelWidth||target.height!==pixelHeight){target.width=pixelWidth;target.height=pixelHeight;}target.dataset.guiScale=String(guiScale);target.dataset.previewPhase=phase;
       const view=P.guiViewport(pixelWidth,pixelHeight,guiScale),w=view.guiWidth,h=view.guiHeight,old={ctx,renderer,viewport,scroll};
       try{
@@ -359,7 +373,7 @@ async function monitorPreview(target,{selectKit}={}){
           const slotsKey=JSON.stringify([pageIndex,w,h,cardLayout,size,fullPage]),key=JSON.stringify([slotsKey,shown.map(entry=>entry.id)]);
           if(key!==signature){signature=key;layout=new HeritagePresentation.Cards(shown.map(entry=>entry.id),w,h,clock(),{tiled,fullPage});}
           if(slotsKey!==slotSignature){slotSignature=slotsKey;reorderMotion=null;settling=false;}shownStart=start;
-          shownSpawns=shown;shownPictures=pictureData??{};const selected=shown.some(spawn=>spawn.id===selectedId)?selectedId:null,targetExpanded=expanded?selected:null;layout.selected=selected;if(selected)layout.preview=selected;if(layout.expanded!==targetExpanded){layout.expanded=targetExpanded;layout.layout(clock(),true);}const frame=layout.frame(clock(),drag?{}:pointer),draw=card=>{const spawn=shown.find(entry=>entry.id===card.id),pose=card.pose();drawCard(spawn,pose.x,pose.y,pose.scale,pose,pose.opacity*(drag?.id===card.id ? .25 : 1),uploaded.get(pictureData?.[spawn.id])??cover(spawn),cardBorders);};
+          shownSpawns=shown;shownPictures=pictureData??{};const selected=shown.some(spawn=>spawn.id===selectedId)?selectedId:null,targetExpanded=expanded?selected:null;layout.selected=selected;if(selected)layout.preview=selected;if(layout.expanded!==targetExpanded){layout.expanded=targetExpanded;layout.layout(clock(),true);}const frame=layout.frame(clock(),drag?{}:pointer),draw=card=>{const spawn=shown.find(entry=>entry.id===card.id),pose=card.pose();drawCard(spawn,pose.x,pose.y,pose.scale,pose,pose.opacity*(drag?.id===card.id ? .25 : 1),uploaded.get(pictureData?.[spawn.id])??cover(spawn),cardBorders,cardBorderStyle);};
           if((drag||settling)&&layout.cards.length){
             seedReorder(layout.cards.map(card=>[card.id,card.pose()]));
             const ids=drag?.order??spawns.map(spawn=>spawn.id),visible=ids.slice(start,start+size),slots=layout.cards.map(card=>card.target);
@@ -373,11 +387,11 @@ async function monitorPreview(target,{selectKit}={}){
             seedReorder(initial);const [x,y]=reorderMotion.map((motion,index)=>motion.frame(new Map(targets.map(([id,pose])=>[id,pose[axes[index]]])),clock()));
             for(const id of ids)if(x.has(id)){
               const index=visible.indexOf(id),slot=slots[index]??prototype,spawn=spawns.find(spawn=>spawn.id===id),native=layout.cards.find(card=>card.id===id),pose={...native?.pose(),...slot,x:x.get(id),y:y.get(id),width:128,height:layout.cardHeight,details:0,tilt:0};
-              drawCard(spawn,pose.x,pose.y,pose.scale,pose,drag?.id===id ? .25 : 1,uploaded.get(pictureData?.[id])??cover(spawn),cardBorders);
+              drawCard(spawn,pose.x,pose.y,pose.scale,pose,drag?.id===id ? .25 : 1,uploaded.get(pictureData?.[id])??cover(spawn),cardBorders,cardBorderStyle);
             }
             if(!drag){settling=reorderMotion.some(motion=>motion.active);if(!settling)reorderMotion=null;}
           }else{for(const card of layout.cards)if(card.id!==frame.foreground)draw(card);const front=layout.cards.find(card=>card.id===frame.foreground);if(front)draw(front);}
-          if(drag)drawCard(drag.spawn,P.clamp(drag.point.x-drag.offsetX*drag.scale,0,Math.max(0,w-128*drag.scale)),P.clamp(drag.point.y-drag.offsetY*drag.scale,0,Math.max(0,h-drag.height*drag.scale)),drag.scale,{width:128,height:drag.height,selection:1},.95,drag.picture,cardBorders);
+          if(drag)drawCard(drag.spawn,P.clamp(drag.point.x-drag.offsetX*drag.scale,0,Math.max(0,w-128*drag.scale)),P.clamp(drag.point.y-drag.offsetY*drag.scale,0,Math.max(0,h-drag.height*drag.scale)),drag.scale,{width:128,height:drag.height,selection:1},.95,drag.picture,cardBorders,cardBorderStyle);
           text('Choose your starting location',w/2,12,{center:true});if(!shown.length)text('Add a starting location',w/2,h/2,{center:true});
         }
       }finally{ctx=old.ctx;renderer=old.renderer;viewport=old.viewport;scroll=old.scroll;}
@@ -749,7 +763,7 @@ function locationsScreen(w,h,now){
   cardFrame=cards.frame(now,partyOpen?{}:{...pointer,focused,keyboard});expanded=cards.expanded??'';
   const progress=cardFrame.progress,confirming=cards.confirming,active=progress===0&&!confirming;
   if(cardFrame.active!==highlightedCard){if(hoverReady&&cardFrame.active&&active&&transition.phase==='idle')sound('hover');highlightedCard=cardFrame.active;}
-  const draw=card=>{const spawn=spawns.find(entry=>entry.id===card.id),pose=card.pose();if(spawn&&pose.opacity>=.02)drawCard(spawn,pose.x,pose.y,pose.scale,{...pose,remaining:session.remaining(spawn),unavailable:!session.fits(spawn),partySize:session.partySize},pose.opacity,cover(spawn),session.choices.cardBorders);};
+  const draw=card=>{const spawn=spawns.find(entry=>entry.id===card.id),pose=card.pose();if(spawn&&pose.opacity>=.02)drawCard(spawn,pose.x,pose.y,pose.scale,{...pose,remaining:session.remaining(spawn),unavailable:!session.fits(spawn),partySize:session.partySize},pose.opacity,cover(spawn),session.choices.cardBorders,session.choices.cardBorderStyle);};
   if(layer.width!==canvas.width||layer.height!==canvas.height){layer.width=canvas.width;layer.height=canvas.height;}
   layerContext.setTransform(1,0,0,1,0,0);layerContext.clearRect(0,0,layer.width,layer.height);layerContext.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);layerContext.imageSmoothingEnabled=false;
   ctx=layerContext;renderer=layerRenderer;

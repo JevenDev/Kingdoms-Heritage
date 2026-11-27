@@ -149,9 +149,9 @@ function fixIssue(issue){
   }
   if(issue.locationId){state.active=issue.locationId;renderLocation();setStep('locations');}
   else if(issue.field==='spawnGroups')setStep(groupsEnabled()?'groups':'pack');
-  else setStep(['name','namespace','description','guiScale','kitPreview','cardBorders','cardLayout','cardsPerPage','introScene'].includes(issue.field)?'pack':'locations');
+  else setStep(['name','namespace','description','guiScale','kitPreview','cardBorders','cardBorderStyle','cardLayout','cardsPerPage','introScene'].includes(issue.field)?'pack':'locations');
   if(issue.locationId)setLocationPart(issue.field==='intro'?'intro':issue.field==='kits'?'kits':'details');returnToReview=returning;updateSteps();
-  const selector=issue.locationId?(issue.destination!==undefined?'[data-destination="'+issue.destination+'"][data-destination-field="'+issue.field+'"]':issue.field==='path'?'#location-id':issue.field==='intro'?'#location-intro':issue.field==='kits'?'#kit-mode':'[data-location-field="'+issue.field+'"]'):({'name':'#pack-name','namespace':'#namespace','description':'#pack-description','guiScale':'#pack-gui-scale','kitPreview':'#pack-kit-preview','cardBorders':'#pack-card-borders','cardLayout':'#pack-card-layout','cardsPerPage':'#pack-cards-per-page','introScene':'#pack-custom-scene','spawnGroups':groupsEnabled()?'#groups-heading':'#pack-spawn-groups'})[issue.field]??'#kit-mode';
+  const selector=issue.locationId?(issue.destination!==undefined?'[data-destination="'+issue.destination+'"][data-destination-field="'+issue.field+'"]':issue.field==='path'?'#location-id':issue.field==='intro'?'#location-intro':issue.field==='kits'?'#kit-mode':'[data-location-field="'+issue.field+'"]'):({'name':'#pack-name','namespace':'#namespace','description':'#pack-description','guiScale':'#pack-gui-scale','kitPreview':'#pack-kit-preview','cardBorders':'#pack-card-borders','cardBorderStyle':'#pack-card-border-style','cardLayout':'#pack-card-layout','cardsPerPage':'#pack-cards-per-page','introScene':'#pack-custom-scene','spawnGroups':groupsEnabled()?'#groups-heading':'#pack-spawn-groups'})[issue.field]??'#kit-mode';
   const field=document.querySelector(selector)??$('kit-mode');for(let parent=field.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;field.focus();
 }
 function locationDescription(entry) {
@@ -643,9 +643,9 @@ function previewFile() {
 }
 function renderOutput({validate=false,rebuild=true}={}) {
   if(rebuild||!output)output=currentStep==='export'?P.build(state,catalog):P.inspect(state,catalog,{resources:validate||currentStep==='preview'});if(active()){showType();document.querySelectorAll('#pool-destinations > .pool-destination').forEach((row,index)=>destinationType(row,index,active().destinations[index]?.type));}renderOverview();
-  for(const field of document.querySelectorAll('[data-location-field],[data-destination-field],#pack-gui-scale,#pack-kit-preview,#pack-card-layout,#pack-cards-per-page,#pack-custom-scene,[data-kit-path],#namespace,#pack-name,#pack-description,#location-id,#kit-mode,#location-intro')) {
+  for(const field of document.querySelectorAll('[data-location-field],[data-destination-field],#pack-gui-scale,#pack-kit-preview,#pack-card-border-style,#pack-card-layout,#pack-cards-per-page,#pack-custom-scene,[data-kit-path],#namespace,#pack-name,#pack-description,#location-id,#kit-mode,#location-intro')) {
     const section=field.closest('[data-location-section]');if(section&&(currentStep!=='locations'||section.dataset.locationSection!==locationPart))continue;
-    const property=field.dataset.destinationField??field.dataset.locationField??({'pack-name':'name','pack-description':'description','namespace':'namespace','location-id':'path','kit-mode':'kits','location-intro':'intro','pack-gui-scale':'guiScale','pack-kit-preview':'kitPreview','pack-card-layout':'cardLayout','pack-cards-per-page':'cardsPerPage','pack-custom-scene':'introScene'})[field.id]??'path';
+    const property=field.dataset.destinationField??field.dataset.locationField??({'pack-name':'name','pack-description':'description','namespace':'namespace','location-id':'path','kit-mode':'kits','location-intro':'intro','pack-gui-scale':'guiScale','pack-kit-preview':'kitPreview','pack-card-border-style':'cardBorderStyle','pack-card-layout':'cardLayout','pack-cards-per-page':'cardsPerPage','pack-custom-scene':'introScene'})[field.id]??'path';
     const location=field.hasAttribute('data-location-field')||field.hasAttribute('data-destination-field')||['location-id','kit-mode','location-intro'].includes(field.id);
     const issue=output.issues.find(issue=>issue.field===property&&(field.dataset.kitPath?issue.kitId===field.dataset.kitPath:location?issue.locationId===state.active&&(issue.destination===undefined?!field.hasAttribute('data-destination'):issue.destination===Number(field.dataset.destination)):!issue.locationId&&!issue.kitId));
     const showIssue=!!issue&&(revealValidation||touched.has(fieldKey(field)));
@@ -810,10 +810,15 @@ function remapGroupMembers(ids){
     });
   }
 }
+function updateCardBorderControl(){
+  $('pack-card-border-style').disabled=!$('pack-card-borders').checked;
+}
 function render({refreshOutput=true}={}) {
   for(const [id,key] of [['pack-name','name'],['namespace','namespace'],['pack-description','description']])$(id).value=state[key];
   $('pack-gui-scale').value=String(state.guiScale??0);
   $('pack-card-borders').checked=state.selectionMetadata?.card_borders!==false;
+  $('pack-card-border-style').value=state.selectionMetadata?.card_border_style??'classic';
+  updateCardBorderControl();
   $('pack-card-layout').value=state.selectionMetadata?.card_layout??'row';
   $('pack-cards-per-page').value=String(state.selectionMetadata?.cards_per_page??'');
   updateCardPageDefault();updateGroupControls();
@@ -848,6 +853,7 @@ $('pack-gui-scale').addEventListener('change',event=>{
 });
 for(const [id,key,read] of [
   ['pack-card-borders','card_borders',field=>field.checked],
+  ['pack-card-border-style','card_border_style',field=>field.value],
   ['pack-card-layout','card_layout',field=>field.value],
   ['pack-cards-per-page','cards_per_page',field=>field.validity.badInput?null:field.value===''?undefined:field.valueAsNumber]
 ])$(id).addEventListener('change',event=>{
@@ -856,6 +862,8 @@ for(const [id,key,read] of [
   if(value===undefined)delete selection[key];else selection[key]=value;
   state.selectionMetadata=selection;
   if(key==='card_layout')updateCardPageDefault();
+  if(key==='card_borders')updateCardBorderControl();
+  if(key==='card_border_style')historyLabel='Change card border style';
   changed();
   if(key!=='card_borders')document.querySelector('[data-workspace-view="cards"]').click();
 });
@@ -928,7 +936,7 @@ $('picture-keep-resolution').addEventListener('change',async event=>{
 });
 $('crop-picture').addEventListener('click',()=>{
   const entry=active(),picture=entry?.picture,pack=state;if(!picture||pictureRequests.has(entry))return;
-  HeritagePictureEditor.open({picture,borders:state.selectionMetadata?.card_borders!==false,tiled:state.selectionMetadata?.card_layout==='tiles',spawn:{...entry.fields,id:state.namespace+':'+entry.path},apply:next=>{
+  HeritagePictureEditor.open({picture,borders:state.selectionMetadata?.card_borders!==false,borderStyle:state.selectionMetadata?.card_border_style,tiled:state.selectionMetadata?.card_layout==='tiles',spawn:{...entry.fields,id:state.namespace+':'+entry.path},apply:next=>{
     if(saveBlocked||state!==pack||!state.locations.includes(entry)||entry.picture!==picture)return false;
     entry.picture=next;entry.keepImageResolution=next.keepResolution===true;historyLabel='Crop card image';historyGroup='';renderPicture();changed();return true;
   }});
@@ -1096,7 +1104,7 @@ $('step-back').addEventListener('click',()=>advance('back'));$('step-next').addE
 $('export-fix').addEventListener('click',()=>setStep('preview'));$('export-save-project').addEventListener('click',()=>$('save-project').click());
 window.addEventListener('popstate',()=>{if(!closeEmbedded())return;$('project-status').textContent='';const params=new URLSearchParams(location.search),id=params.get('pack');if(id&&id!==projects?.active&&projects?.projects.some(entry=>entry.id===id)){save();projects.active=id;state=projects.state();discoverKits();revealValidation=false;touched.clear();previewed='';render();save();}const selected=params.get('location');if(selected&&state.locations.some(entry=>entry.id===selected)){state.active=selected;renderLocation();save();}setStep(params.get('step'),{history:false});if(currentStep==='locations')setLocationPart(params.get('part')??locationPart,{route:false});});
 document.addEventListener('focusout',()=>pendingChanges.flush());
-document.addEventListener('input',event=>{if(state&&event.target.matches('[data-location-field],[data-destination-field],#pack-gui-scale,#pack-kit-preview,#pack-card-layout,#pack-cards-per-page,[data-kit-path],#namespace,#pack-name,#pack-description,#location-id,#kit-mode,#location-intro')){touched.add(fieldKey(event.target));historyGroup=event.target.type==='checkbox'||event.target.tagName==='SELECT'?'':fieldKey(event.target);historyLabel='Edit '+(event.target.getAttribute('aria-label')||'pack');}},{capture:true});
+document.addEventListener('input',event=>{if(state&&event.target.matches('[data-location-field],[data-destination-field],#pack-gui-scale,#pack-kit-preview,#pack-card-border-style,#pack-card-layout,#pack-cards-per-page,[data-kit-path],#namespace,#pack-name,#pack-description,#location-id,#kit-mode,#location-intro')){touched.add(fieldKey(event.target));historyGroup=event.target.type==='checkbox'||event.target.tagName==='SELECT'?'':fieldKey(event.target);historyLabel='Edit '+(event.target.getAttribute('aria-label')||'pack');}},{capture:true});
 for(const kind of ['biome','structure','dimension']) {
   const ids=[...HeritageLocations[kind],...(HeritageLocations[kind+'Tags']??[]).map(id=>'#'+id)];
   $(kind+'-choices').replaceChildren(...ids.map(id=>option(id,placeName(id))));

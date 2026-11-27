@@ -363,6 +363,9 @@ function inspect(state,catalog,{exporting=false,resources=exporting}={}) {
   report('Card borders',()=>{
     if(selection.card_borders!==undefined&&typeof selection.card_borders!=='boolean')throw Object.assign(fieldError('cardBorders','Card borders must be true or false.'),{path:['card_borders']});
   },undefined,selectionPath);
+  report('Border style',()=>{
+    if(selection.card_border_style!==undefined&&!['classic','tooltip'].includes(selection.card_border_style))throw Object.assign(fieldError('cardBorderStyle','Border style must be Classic or Tooltip.'),{path:['card_border_style']});
+  },undefined,selectionPath);
   report('Card layout',()=>{
     if(selection.card_layout!==undefined&&!['row','tiles'].includes(selection.card_layout))throw Object.assign(fieldError('cardLayout','Choose Row or Tiles.'),{path:['card_layout']});
   },undefined,selectionPath);

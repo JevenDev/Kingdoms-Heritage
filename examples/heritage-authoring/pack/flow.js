@@ -37,7 +37,7 @@ function catalog(output,bundled) {
   const settings=output.files.find(file=>file.path==='data/kingdomsheritage/heritage/selection.json');
   const selection=settings?(settings.document??JSON.parse(settings.content)):bundled.selection;
   const cardLayout=selection?.card_layout==='tiles'?'tiles':'row',count=selection?.cards_per_page;
-  const result={...Object.fromEntries(Object.entries(entries).map(([kind,values])=>[kind,[...values.values()].sort(compare)])),introScene:selection?.intro_scene,guiScale:selection?.gui_scale??0,cardBorders:selection?.card_borders!==false,cardLayout,cardsPerPage:Number.isInteger(count)&&count>=1&&count<=2147483647?count:defaultCardsPerPage(cardLayout),kitPreview:selection?.kit_preview??'inventory'};
+  const result={...Object.fromEntries(Object.entries(entries).map(([kind,values])=>[kind,[...values.values()].sort(compare)])),introScene:selection?.intro_scene,guiScale:selection?.gui_scale??0,cardBorders:selection?.card_borders!==false,cardBorderStyle:selection?.card_border_style??'classic',cardLayout,cardsPerPage:Number.isInteger(count)&&count>=1&&count<=2147483647?count:defaultCardsPerPage(cardLayout),kitPreview:selection?.kit_preview??'inventory'};
   if(selection?.spawn_groups_enabled===true){result.spawnGroups=selection.spawn_groups??[];result.groupCardLayout=selection.group_card_layout??'row';}
   for(const spawn of result.spawns){const selectors=spawn.kits;spawn.kits=result.kits.filter(kit=>!selectors?.length||selectors.some(selector=>selector.startsWith('#')?(kit.tags??[]).some(tag=>K.normalize(tag)===K.normalize(selector.slice(1))):K.normalize(selector)===kit.id)).map(kit=>kit.id);}
   return result;

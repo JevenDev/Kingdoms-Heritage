@@ -297,6 +297,9 @@ a.content-asset:hover { background:var(--panel); }
 .location-card-fields { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; width:100%; max-width:280px; }
 .location-card-fields > .stack { min-width:0; margin:0; }
 .location-card-fields input[type=number] { width:100%; }
+.location-border-fields { display:flex; align-items:end; flex-wrap:wrap; gap:8px 16px; }
+.location-border-fields > label { margin:0; }
+.location-border-fields > label:not(.stack) { align-self:center; }
 #group-card-layout-field { width:min(100%, 280px); margin:0; }
 .group-toolbar { display:flex; align-items:center; gap:12px; }
 .group-toolbar p { margin:0; }
