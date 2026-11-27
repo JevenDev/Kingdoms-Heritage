@@ -21,6 +21,13 @@ public final class CatalogPayload {
         json.addProperty("card_borders", selection.cardBorders());
         json.addProperty("card_layout", selection.cardLayout().name().toLowerCase(Locale.ROOT));
         json.addProperty("cards_per_page", selection.cardsPerPage());
+        if (selection.spawnGroupsEnabled()) {
+            json.addProperty("spawn_groups_enabled", true);
+            json.addProperty("group_card_layout", selection.groupCardLayout().name().toLowerCase(Locale.ROOT));
+            var groups = new JsonArray();
+            selection.spawnGroups().forEach(group -> groups.add(group.json()));
+            json.add("spawn_groups", groups);
+        }
         json.addProperty("kit_preview", selection.kitPreview().name().toLowerCase(Locale.ROOT));
         JsonArray spawns = new JsonArray();
         for (var spawn : definitions.values()) {

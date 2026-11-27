@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -34,11 +35,19 @@ public final class SpawnSelectScreen extends Screen {
     private static final ResourceLocation TILE = texture("campaign_select_screen_card_tile");
     private static final ResourceLocation TILE_EXPANDED = texture("campaign_select_screen_card_tile_expanded");
     private static final ResourceLocation FALLBACK = texture("campaign_select_screen_card_fallback");
+    private static final String DEFAULT_GROUP_IMAGE = "kingdomsheritage:textures/gui/locations/default.png";
     private final JsonObject catalog;
     private final SelectionSettings settings;
-    private final boolean tiled;
-    private final int cardHeight;
-    private final int pageSize;
+    private record Group(JsonObject card, List<String> members) {}
+    private final List<Group> groups;
+    private final Set<String> assigned;
+    private final Group otherLocations;
+    private Group group;
+    private boolean choosingGroup;
+    private boolean tiled;
+    private int cardHeight;
+    private int pageSize;
+    private List<JsonObject> spawns;
     private List<JsonObject> choices;
     private LocationNavigation navigation;
     private JsonObject automaticKit;
@@ -61,6 +70,7 @@ public final class SpawnSelectScreen extends Screen {
     private int columns = 1;
     private Button next;
     private Button back;
+    private Button groupsBack;
     private boolean confirming;
     private float confirmationFrom;
     private long confirmationStarted;
@@ -97,7 +107,7 @@ public final class SpawnSelectScreen extends Screen {
         if (!votes.isEmpty()) {
             var vote = votes.getLast();
             var player = suggestionPlayers.get(vote.player());
-            var choice = choices.stream().filter(value -> value.get("id").getAsString().equals(vote.spawn())).findFirst().orElse(null);
+            var choice = spawns.stream().filter(value -> id(value).equals(vote.spawn())).findFirst().orElse(null);
             if (player != null && choice != null) {
                 if (suggestion != null && player.id().equals(suggestionPlayer) && choice == suggestedSpawn) return;
                 suggestionPlayer = player.id();
@@ -158,6 +168,10 @@ public final class SpawnSelectScreen extends Screen {
             description.setMessage(Component.translatable("screen.kingdomsheritage.expand"));
             layoutCards(true);
         }
+        if (!choices.contains(suggestedSpawn)) {
+            group = groupFor(suggestedSpawn);
+            refreshChoices(suggestedSpawn);
+        }
         int previousPage = page();
         navigation.focus(choices.indexOf(suggestedSpawn));
         showNavigatedChoice(previousPage);
@@ -169,11 +183,76 @@ public final class SpawnSelectScreen extends Screen {
         super(Component.translatable("screen.kingdomsheritage.location"));
         this.catalog = catalog;
         settings = SelectionSettings.parse(catalog);
-        tiled = settings.cardLayout() == SelectionSettings.CardLayout.TILES;
+        var cards = new ArrayList<Group>();
+        if (settings.spawnGroupsEnabled()) {
+            for (var definition : settings.spawnGroups()) {
+                var card = definition.json();
+                card.remove("locations");
+                if (!card.has("image")) card.addProperty("image", DEFAULT_GROUP_IMAGE);
+                card.addProperty("id", "@group:" + cards.size());
+                cards.add(new Group(card, definition.locations()));
+            }
+        }
+        groups = List.copyOf(cards);
+        assigned = groups.stream().flatMap(entry -> entry.members().stream()).collect(java.util.stream.Collectors.toUnmodifiableSet());
+        var other = new JsonObject();
+        other.addProperty("id", "@group:other");
+        other.addProperty("title_key", "screen.kingdomsheritage.other_locations");
+        other.addProperty("image", DEFAULT_GROUP_IMAGE);
+        otherLocations = new Group(other, List.of());
+        spawns = catalog.getAsJsonArray("spawns").asList().stream().map(value -> value.getAsJsonObject()).toList();
+        refreshChoices(null);
+    }
+
+    private static String id(JsonObject card) { return card.get("id").getAsString(); }
+
+    private List<JsonObject> locations(Group entry) {
+        if (entry == otherLocations) return spawns.stream().filter(spawn -> !assigned.contains(id(spawn))).toList();
+        var byId = new LinkedHashMap<String, JsonObject>();
+        for (var spawn : spawns) byId.put(id(spawn), spawn);
+        return entry.members().stream().filter(byId::containsKey).map(byId::get).toList();
+    }
+
+    private Group groupFor(JsonObject spawn) {
+        for (var entry : groups) if (entry.members().contains(id(spawn))) return entry;
+        return groups.stream().anyMatch(entry -> !locations(entry).isEmpty()) ? otherLocations : null;
+    }
+
+    private void refreshChoices(JsonObject focus) {
+        if (group != null && locations(group).isEmpty()) group = null;
+        var root = new ArrayList<JsonObject>();
+        if (group == null) {
+            for (var entry : groups) if (!locations(entry).isEmpty()) root.add(entry.card());
+            if (!root.isEmpty() && !locations(otherLocations).isEmpty()) root.add(otherLocations.card());
+        }
+        boolean showGroups = !root.isEmpty();
+        var shown = showGroups ? root : group != null ? locations(group) : spawns;
+        var layout = showGroups ? settings.groupCardLayout() : settings.cardLayout();
+        boolean changed = choosingGroup != showGroups || !shown.equals(choices) || focus != preview;
+        choosingGroup = showGroups;
+        choices = shown;
+        tiled = layout == SelectionSettings.CardLayout.TILES;
         cardHeight = tiled ? CARD_WIDTH : CARD_HEIGHT;
-        pageSize = settings.cardsPerPage();
-        choices = catalog.getAsJsonArray("spawns").asList().stream().map(value -> value.getAsJsonObject()).toList();
+        pageSize = showGroups ? SelectionSettings.defaultCardsPerPage(layout) : settings.cardsPerPage();
+        if (!changed) return;
+        if (!choices.contains(expanded)) {
+            expanded = null;
+            descriptionScroll = 0;
+        }
         navigation = new LocationNavigation(choices.size(), pageSize);
+        navigation.focus(choices.indexOf(focus));
+        preview = choices.get(navigation.index());
+        if (minecraft != null && minecraft.screen == this) rebuildWidgets();
+    }
+
+    private void openGroup(Group entry) {
+        if (selected != null) ClientSelection.choicesChanged(null, null);
+        selected = expanded = null;
+        JsonObject focus = entry == null && group != null ? group.card() : null;
+        group = entry;
+        refreshChoices(focus);
+        browsing = true;
+        setFocused(cards.get(navigation.index() % pageSize));
     }
 
     void retry() {
@@ -184,12 +263,12 @@ public final class SpawnSelectScreen extends Screen {
     String selectedId() { return selected == null ? null : selected.get("id").getAsString(); }
 
     boolean canSelect(String id) {
-        return choices.stream().anyMatch(choice -> choice.get("id").getAsString().equals(id) && !choice.has("requires_slots"));
+        return spawns.stream().anyMatch(choice -> id(choice).equals(id) && !choice.has("requires_slots"));
     }
 
     void updateCards(com.google.gson.JsonArray updates) {
         var byId = new LinkedHashMap<String, JsonObject>();
-        for (var choice : choices) byId.put(choice.get("id").getAsString(), choice);
+        for (var choice : spawns) byId.put(id(choice), choice);
         var visible = new ArrayList<JsonObject>();
         for (var element : updates) {
             var update = element.getAsJsonObject();
@@ -200,25 +279,23 @@ public final class SpawnSelectScreen extends Screen {
             }
             visible.add(choice);
         }
-        var spawns = new com.google.gson.JsonArray();
-        visible.forEach(spawns::add);
-        catalog.add("spawns", spawns);
-        if (!choices.equals(visible)) {
-            choices = visible;
-            navigation = new LocationNavigation(choices.size(), pageSize);
-            navigation.focus(choices.indexOf(preview));
-            if (minecraft != null) rebuildWidgets();
-        }
+        var payload = new com.google.gson.JsonArray();
+        visible.forEach(payload::add);
+        catalog.add("spawns", payload);
+        spawns = visible;
+        refreshChoices(preview);
         for (var card : cards) card.updateTooltip();
         if (next != null) updateNext();
     }
 
     void restoreSelection(String id) {
-        selected = choices.stream().filter(choice -> !choice.has("requires_slots") && choice.get("id").getAsString().equals(id)).findFirst().orElse(null);
+        selected = spawns.stream().filter(choice -> !choice.has("requires_slots") && id(choice).equals(id)).findFirst().orElse(null);
         if (selected != null) {
-            navigation.focus(choices.indexOf(selected));
+            group = groupFor(selected);
+            expanded = null;
             confirming = true;
             confirmationFrom = 1;
+            refreshChoices(selected);
         }
     }
 
@@ -276,6 +353,8 @@ public final class SpawnSelectScreen extends Screen {
                 buttonWidth, 20, Component.empty(), button -> confirm()));
         back = addRenderableWidget(new SelectionControls.SoundButton(0, 0, buttonWidth, 20,
                 Component.translatable("screen.kingdomsheritage.choose_another"), button -> cancelChoice()));
+        groupsBack = addRenderableWidget(new SelectionControls.SoundButton((width - buttonWidth) / 2, height - 80,
+                buttonWidth, 20, Component.translatable("screen.kingdomsheritage.back_to_groups"), button -> openGroup(null)));
         updateNext();
         if (pageCount() > 1) {
             var previous = addRenderableWidget(SelectionControls.arrow((width - buttonWidth) / 2 - 40, height - 34, false,
@@ -351,7 +430,7 @@ public final class SpawnSelectScreen extends Screen {
         float step = grid ? (CARD_WIDTH + CARD_GAP) * scale : count <= 1 ? 0
                 : Math.min((CARD_WIDTH + CARD_GAP) * scale, (width - 32F - CARD_WIDTH * scale) / (count - 1));
         int top = confirming ? Math.round((height - cardHeight * scale) / 2)
-                : Math.round(40 + (height - 116 - groupHeight * scale) / 2);
+                : Math.round(40 + (cardAreaHeight() - groupHeight * scale) / 2);
         long now = net.minecraft.Util.getMillis();
         for (int index = 0; index < count; index++) {
             Card card = cards.get(index);
@@ -386,8 +465,12 @@ public final class SpawnSelectScreen extends Screen {
         }
     }
 
+    private int cardAreaHeight() {
+        return Math.max(1, height - (group != null && !confirming && expanded == null ? 128 : 116));
+    }
+
     private float fitCards(int groupWidth, int groupHeight) {
-        return Math.min(Math.max(1, width - 32F) / groupWidth, Math.max(1, height - 116F) / groupHeight);
+        return Math.min(Math.max(1, width - 32F) / groupWidth, (float) cardAreaHeight() / groupHeight);
     }
 
     private static int tileSpan(int count) {
@@ -487,6 +570,11 @@ public final class SpawnSelectScreen extends Screen {
             cancelChoice();
             return true;
         }
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE && group != null && canBrowse()) {
+            SelectionSounds.CLICK.play();
+            openGroup(null);
+            return true;
+        }
         if (canBrowse() && (keyCode == GLFW.GLFW_KEY_LEFT || keyCode == GLFW.GLFW_KEY_RIGHT
                 || keyCode == GLFW.GLFW_KEY_PAGE_UP || keyCode == GLFW.GLFW_KEY_PAGE_DOWN)) {
             browse(keyCode == GLFW.GLFW_KEY_LEFT || keyCode == GLFW.GLFW_KEY_PAGE_UP ? -1 : 1,
@@ -514,6 +602,10 @@ public final class SpawnSelectScreen extends Screen {
 
     private void choose(JsonObject choice) {
         if (confirming || submitted || choice.has("requires_slots") || SelectionTransition.active()) return;
+        if (choosingGroup) {
+            openGroup(choice == otherLocations.card() ? otherLocations : groups.stream().filter(entry -> entry.card() == choice).findFirst().orElseThrow());
+            return;
+        }
         if (ClientParty.follower()) {
             ClientParty.select(choice.get("id").getAsString());
             return;
@@ -575,6 +667,8 @@ public final class SpawnSelectScreen extends Screen {
         next.visible = confirming || progress > 0;
         back.active = confirming && !submitted && progress > 0.65F;
         back.visible = next.visible;
+        groupsBack.visible = group != null && expanded == null && !confirming && progress == 0;
+        groupsBack.active = groupsBack.visible && !submitted && !SelectionTransition.active();
         for (int index = 0; index < pageButtons.size(); index++) {
             Button button = pageButtons.get(index);
             button.visible = expanded == null && !confirming && progress == 0;
@@ -687,9 +781,14 @@ public final class SpawnSelectScreen extends Screen {
             graphics.flush();
             graphics.pose().popPose();
         }
-        if (ClientParty.follower() && confirmation == 0) SelectionText.centered(graphics, font,
+        if (!choosingGroup && ClientParty.follower() && confirmation == 0) SelectionText.centered(graphics, font,
                 Component.translatable("screen.kingdomsheritage.party_suggest_hint"), width / 2, height - 28, 0xffcccccc);
-        if (confirmation < 1) SelectionText.centered(graphics, font, title, width / 2, 12,
+        Component heading = group != null ? DefinitionJson.component(group.card(), "title")
+                : choosingGroup ? Component.translatable("screen.kingdomsheritage.spawn_groups") : title;
+        if (group != null && font.width(heading) > width - 32) {
+            heading = Component.literal(font.plainSubstrByWidth(heading.getString(), Math.max(1, width - 32)));
+        }
+        if (confirmation < 1) SelectionText.centered(graphics, font, heading, width / 2, 12,
                 Math.max(4, Math.round((1 - confirmation) * 255)) << 24 | 0xffffff);
         String error = catalog.get("error").getAsString();
         if (!error.isEmpty()) {
@@ -697,7 +796,7 @@ public final class SpawnSelectScreen extends Screen {
             for (int index = 0; index < Math.min(2, lines.size()); index++) {
                 SelectionText.centered(graphics, font, lines.get(index), width / 2, height - 51 + index * 9, 0xffaaaa);
             }
-        } else if (ClientSelection.starterKitsEnabled() && automaticKit == null && confirmation == 0) SelectionText.centered(graphics, font, Component.translatable("screen.kingdomsheritage.step_location"), width / 2, height - 43, 0xffffff);
+        } else if (!choosingGroup && ClientSelection.starterKitsEnabled() && automaticKit == null && confirmation == 0) SelectionText.centered(graphics, font, Component.translatable("screen.kingdomsheritage.step_location"), width / 2, height - 43, 0xffffff);
     }
 
     private int confirmationLeft() {
@@ -815,7 +914,7 @@ public final class SpawnSelectScreen extends Screen {
             super(0, 0, CARD_WIDTH, cardHeight, DefinitionJson.component(choice, "title"),
                     button -> choose(choice));
             this.choice = choice;
-            ResourceLocation requested = ResourceLocation.parse(choice.get("image").getAsString());
+            ResourceLocation requested = choice.has("image") ? ResourceLocation.parse(choice.get("image").getAsString()) : FALLBACK;
             cover = minecraft.getResourceManager().getResource(requested).isPresent() ? requested : FALLBACK;
             updateTooltip();
         }
