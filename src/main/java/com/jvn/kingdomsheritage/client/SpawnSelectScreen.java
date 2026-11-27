@@ -2,6 +2,7 @@ package com.jvn.kingdomsheritage.client;
 
 import com.google.gson.JsonObject;
 import com.jvn.kingdomsheritage.data.DefinitionJson;
+import com.jvn.kingdomsheritage.data.SelectionSettings;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.math.Axis;
 import java.util.ArrayList;
@@ -23,15 +24,21 @@ public final class SpawnSelectScreen extends Screen {
     private static final int CARD_WIDTH = 128;
     private static final int CARD_HEIGHT = 192;
     private static final int EXPANDED_WIDTH = 374;
-    private static final int PAGE_SIZE = 10;
+    private static final int CARD_GAP = 16;
     private static final int CONFIRMATION_WIDTH = 344;
     private static final int CONFIRMATION_DURATION = 550;
     private static final int CARD_HIDE_DURATION = 140;
     private static final int CARD_LAYOUT_DURATION = 240;
     private static final ResourceLocation CARD = texture("campaign_select_screen_card");
     private static final ResourceLocation EXPANDED = texture("campaign_select_screen_card_expanded");
+    private static final ResourceLocation TILE = texture("campaign_select_screen_card_tile");
+    private static final ResourceLocation TILE_EXPANDED = texture("campaign_select_screen_card_tile_expanded");
     private static final ResourceLocation FALLBACK = texture("campaign_select_screen_card_fallback");
     private final JsonObject catalog;
+    private final SelectionSettings settings;
+    private final boolean tiled;
+    private final int cardHeight;
+    private final int pageSize;
     private List<JsonObject> choices;
     private LocationNavigation navigation;
     private JsonObject automaticKit;
@@ -51,7 +58,7 @@ public final class SpawnSelectScreen extends Screen {
     private boolean changingPage;
     private boolean browsing;
     private float scale;
-    private int top;
+    private int columns = 1;
     private Button next;
     private Button back;
     private boolean confirming;
@@ -69,6 +76,10 @@ public final class SpawnSelectScreen extends Screen {
     private boolean suggestionHovered;
 
     int page() { return navigation.page(); }
+
+    private int pageCount() { return (choices.size() - 1) / pageSize + 1; }
+
+    private int descriptionY() { return (cardHeight - 32) / 2; }
 
     void suggestion(String spawn, String player) {
         ClientParty.suggested(spawn, player);
@@ -126,7 +137,7 @@ public final class SpawnSelectScreen extends Screen {
             for (var marker : suggestionMarkers) {
                 if (!marker.active() || marker.opacity() < 0.1F || !marker.spawn().equals(id)) continue;
                 int x = Math.round(card.layout.x + card.layout.width * card.layout.scale / 2 + marker.offset()) - 4;
-                int y = Math.round(card.layout.y + (CARD_HEIGHT - card.lift) * card.layout.scale) + 4;
+                int y = card.suggestionY();
                 if (mouseX >= x - 1 && mouseX < x + 9 && mouseY >= y - 1 && mouseY < y + 9) return suggestionPlayers.get(marker.player());
             }
         }
@@ -157,8 +168,12 @@ public final class SpawnSelectScreen extends Screen {
     public SpawnSelectScreen(JsonObject catalog) {
         super(Component.translatable("screen.kingdomsheritage.location"));
         this.catalog = catalog;
+        settings = SelectionSettings.parse(catalog);
+        tiled = settings.cardLayout() == SelectionSettings.CardLayout.TILES;
+        cardHeight = tiled ? CARD_WIDTH : CARD_HEIGHT;
+        pageSize = settings.cardsPerPage();
         choices = catalog.getAsJsonArray("spawns").asList().stream().map(value -> value.getAsJsonObject()).toList();
-        navigation = new LocationNavigation(choices.size(), PAGE_SIZE);
+        navigation = new LocationNavigation(choices.size(), pageSize);
     }
 
     void retry() {
@@ -190,7 +205,7 @@ public final class SpawnSelectScreen extends Screen {
         catalog.add("spawns", spawns);
         if (!choices.equals(visible)) {
             choices = visible;
-            navigation = new LocationNavigation(choices.size(), PAGE_SIZE);
+            navigation = new LocationNavigation(choices.size(), pageSize);
             navigation.focus(choices.indexOf(preview));
             if (minecraft != null) rebuildWidgets();
         }
@@ -220,8 +235,9 @@ public final class SpawnSelectScreen extends Screen {
         highlighted = null;
         hoverSoundReady = false;
         renderedAt = net.minecraft.Util.getMillis();
-        int count = Math.min(PAGE_SIZE, choices.size() - page() * PAGE_SIZE);
-        List<JsonObject> visible = choices.subList(page() * PAGE_SIZE, page() * PAGE_SIZE + count);
+        int start = page() * pageSize;
+        int count = Math.min(pageSize, choices.size() - start);
+        List<JsonObject> visible = choices.subList(start, start + count);
         for (JsonObject choice : visible) cards.add(addWidget(new Card(choice)));
         layoutCards(false);
         preview = expanded != null ? expanded : visible.contains(preview) ? preview
@@ -245,7 +261,7 @@ public final class SpawnSelectScreen extends Screen {
                 if (card == null) return;
                 graphics.pose().pushPose();
                 card.applyPose(graphics);
-                graphics.pose().translate((getX() - card.layout.x) / card.layout.scale, 80, 0);
+                graphics.pose().translate((getX() - card.layout.x) / card.layout.scale, descriptionY(), 0);
                 SelectionControls.drawArrow(graphics, expanded == null, active && isHoveredOrFocused(), 1, 4);
                 graphics.pose().popPose();
             }
@@ -261,7 +277,7 @@ public final class SpawnSelectScreen extends Screen {
         back = addRenderableWidget(new SelectionControls.SoundButton(0, 0, buttonWidth, 20,
                 Component.translatable("screen.kingdomsheritage.choose_another"), button -> cancelChoice()));
         updateNext();
-        if (choices.size() > PAGE_SIZE) {
+        if (pageCount() > 1) {
             var previous = addRenderableWidget(SelectionControls.arrow((width - buttonWidth) / 2 - 40, height - 34, false,
                     Component.translatable("spectatorMenu.previous_page"), button -> browse(-1, true)));
             previous.active = page() > 0;
@@ -269,7 +285,7 @@ public final class SpawnSelectScreen extends Screen {
             pageButtons.add(previous);
             var forward = addRenderableWidget(SelectionControls.arrow((width + buttonWidth) / 2 + 8, height - 34, true,
                     Component.translatable("spectatorMenu.next_page"), button -> browse(1, true)));
-            forward.active = (page() + 1) * PAGE_SIZE < choices.size();
+            forward.active = page() + 1 < pageCount();
             forward.visible = expanded == null && !confirming;
             pageButtons.add(forward);
         }
@@ -313,41 +329,51 @@ public final class SpawnSelectScreen extends Screen {
                 var target = card.layout;
                 card.layout = new Layout(target.x + direction * 24 * target.scale, target.y, target.scale,
                         target.width, 0, 0);
-                card.moveTo(target, now, true, index * 10);
+                card.moveTo(target, now, true, Math.min(index, 9) * 10);
             }
         }
         browsing = true;
         hoverSoundReady = true;
-        setFocused(cards.get(navigation.index() % PAGE_SIZE));
+        setFocused(cards.get(navigation.index() % pageSize));
         updateDescription();
     }
 
     private void layoutCards(boolean animate) {
         int count = cards.size();
         int cardWidth = confirming ? CONFIRMATION_WIDTH : expanded != null ? EXPANDED_WIDTH : CARD_WIDTH;
-        scale = Math.max(0.1F, Math.min(1, Math.min((width - 32F) / cardWidth, (height - 116F) / CARD_HEIGHT)));
-        float step = count <= 1 ? 0 : Math.min((CARD_WIDTH + 16) * scale, (width - 32F - CARD_WIDTH * scale) / (count - 1));
-        float groupWidth = confirming ? CONFIRMATION_WIDTH * scale
-                : expanded != null ? EXPANDED_WIDTH * scale : CARD_WIDTH * scale + (count - 1) * step;
-        int left = Math.round((width - groupWidth) / 2);
-        top = confirming ? Math.round((height - CARD_HEIGHT * scale) / 2)
-                : Math.round(40 + (height - 116 - CARD_HEIGHT * scale) / 2);
+        boolean grid = tiled && !confirming && expanded == null;
+        int fullPage = Math.min(pageSize, choices.size());
+        columns = grid ? tileColumns(fullPage) : count;
+        int rows = (count - 1) / columns + 1;
+        int groupHeight = grid ? tileSpan(rows) : cardHeight;
+        scale = grid ? Math.min(1, fitCards(tileSpan(columns), tileSpan((fullPage - 1) / columns + 1)))
+                : Math.max(0.1F, Math.min(1, fitCards(cardWidth, cardHeight)));
+        float step = grid ? (CARD_WIDTH + CARD_GAP) * scale : count <= 1 ? 0
+                : Math.min((CARD_WIDTH + CARD_GAP) * scale, (width - 32F - CARD_WIDTH * scale) / (count - 1));
+        int top = confirming ? Math.round((height - cardHeight * scale) / 2)
+                : Math.round(40 + (height - 116 - groupHeight * scale) / 2);
         long now = net.minecraft.Util.getMillis();
         for (int index = 0; index < count; index++) {
             Card card = cards.get(index);
             boolean open = card.choice == expanded;
             boolean visible = expanded == null || open;
-            Layout target = new Layout(open ? left : left + Math.round(index * step), top, scale,
+            int row = index / columns;
+            int rowCount = Math.min(columns, count - row * columns);
+            float groupWidth = confirming || expanded != null ? cardWidth * scale : CARD_WIDTH * scale + (rowCount - 1) * step;
+            int left = Math.round((width - groupWidth) / 2);
+            int x = left + Math.round((index % columns) * step);
+            int y = top + Math.round(row * step);
+            Layout target = new Layout(open ? left : x, y, scale,
                     open ? EXPANDED_WIDTH : CARD_WIDTH, visible ? 1 : 0, open ? 1 : 0);
             if (confirming) {
                 target = card.choice == selected ? new Layout(left, top, scale, CARD_WIDTH, 1, 0)
                         : card.layout;
-                if (target == null) target = new Layout(left + Math.round(index * step), top, scale, CARD_WIDTH, 1, 0);
+                if (target == null) target = new Layout(x, y, scale, CARD_WIDTH, 1, 0);
             }
             if (!confirming && !visible && card.layout != null) {
                 target = new Layout(card.layout.x, card.layout.y + 4, card.layout.scale, CARD_WIDTH, 0, 0);
             }
-            int delay = expanded == null && card.layout != null && card.layout.opacity < 1 ? index * 25 : 0;
+            int delay = expanded == null && card.layout != null && card.layout.opacity < 1 ? Math.min(index, 9) * 25 : 0;
             card.moveTo(target, now, animate, delay);
             card.visible = visible;
         }
@@ -358,6 +384,28 @@ public final class SpawnSelectScreen extends Screen {
             disconnect.active = expanded == null;
             disconnect.setTooltip(disconnect.active ? Tooltip.create(disconnect.getMessage()) : null);
         }
+    }
+
+    private float fitCards(int groupWidth, int groupHeight) {
+        return Math.min(Math.max(1, width - 32F) / groupWidth, Math.max(1, height - 116F) / groupHeight);
+    }
+
+    private static int tileSpan(int count) {
+        return count * (CARD_WIDTH + CARD_GAP) - CARD_GAP;
+    }
+
+    private int tileColumns(int count) {
+        int columns = 1;
+        float bestFit = 0;
+        for (int candidate = 1; candidate <= count; candidate++) {
+            int rows = (count - 1) / candidate + 1;
+            float fit = fitCards(tileSpan(candidate), tileSpan(rows));
+            if (fit > bestFit) {
+                columns = candidate;
+                bestFit = fit;
+            }
+        }
+        return columns;
     }
 
     private float disconnectOpacity(long now) {
@@ -376,12 +424,12 @@ public final class SpawnSelectScreen extends Screen {
         for (int index = 0; index < cards.size(); index++) {
             Card card = cards.get(index);
             if (card.choice != preview) continue;
-            int right = expanded == null && card.layout.width == CARD_WIDTH && index + 1 < cards.size()
+            int right = !tiled && expanded == null && card.layout.width == CARD_WIDTH && index + 1 < cards.size()
                     ? Math.min(card.getRight(), cards.get(index + 1).getX()) : card.getRight();
             description.setWidth(Math.max(12, Math.round(19 * card.layout.scale)));
             description.setHeight(Math.max(18, Math.round(32 * card.layout.scale)));
             description.setX(card.getX() + Math.min(Math.round(109 * card.layout.scale), Math.max(0, right - card.getX() - description.getWidth())));
-            description.setY(card.getY() + Math.round(80 * card.layout.scale));
+            description.setY(card.getY() + Math.round(descriptionY() * card.layout.scale));
             return;
         }
     }
@@ -394,7 +442,7 @@ public final class SpawnSelectScreen extends Screen {
         for (int index = cards.size() - 1; index >= 0; index--) {
             Card card = cards.get(index);
             if (!card.visible || card.layout.opacity < 0.05F) continue;
-            int right = expanded == null && index + 1 < cards.size()
+            int right = !tiled && expanded == null && index + 1 < cards.size()
                     ? Math.min(card.getRight(), cards.get(index + 1).getX()) : card.getRight();
             // fixed strips keep the hovered card from swallowing its neighbours
             if (contains(card, mouseX, mouseY, right)) return card;
@@ -403,8 +451,8 @@ public final class SpawnSelectScreen extends Screen {
     }
 
     private boolean contains(Card card, double mouseX, double mouseY, int right) {
-        return mouseX >= card.getX() && mouseX < right && mouseY >= card.layout.y - 12 * card.layout.scale
-                && mouseY < card.layout.y + CARD_HEIGHT * card.layout.scale;
+        return mouseX >= card.getX() && mouseX < right && mouseY >= card.layout.y - (tiled ? 7 : 12) * card.layout.scale
+                && mouseY < card.layout.y + cardHeight * card.layout.scale;
     }
 
     @Override
@@ -443,6 +491,15 @@ public final class SpawnSelectScreen extends Screen {
                 || keyCode == GLFW.GLFW_KEY_PAGE_UP || keyCode == GLFW.GLFW_KEY_PAGE_DOWN)) {
             browse(keyCode == GLFW.GLFW_KEY_LEFT || keyCode == GLFW.GLFW_KEY_PAGE_UP ? -1 : 1,
                     keyCode == GLFW.GLFW_KEY_PAGE_UP || keyCode == GLFW.GLFW_KEY_PAGE_DOWN);
+            return true;
+        }
+        if (tiled && canBrowse() && (keyCode == GLFW.GLFW_KEY_UP || keyCode == GLFW.GLFW_KEY_DOWN)) {
+            int index = choices.indexOf(preview) % pageSize;
+            int row = index / columns;
+            if (keyCode == GLFW.GLFW_KEY_UP && row > 0) browse(-columns, false);
+            if (keyCode == GLFW.GLFW_KEY_DOWN && (row + 1) * columns < cards.size()) {
+                browse(Math.min(columns, cards.size() - 1 - index), false);
+            }
             return true;
         }
         if (expanded != null && getFocused() instanceof Card
@@ -521,7 +578,7 @@ public final class SpawnSelectScreen extends Screen {
         for (int index = 0; index < pageButtons.size(); index++) {
             Button button = pageButtons.get(index);
             button.visible = expanded == null && !confirming && progress == 0;
-            button.active = index == 0 ? page() > 0 : (page() + 1) * PAGE_SIZE < choices.size();
+            button.active = index == 0 ? page() > 0 : page() + 1 < pageCount();
         }
         next.setMessage(submitted ? ClientSelection.progress() : Component.translatable(
                 ClientParty.follower() ? "screen.kingdomsheritage.party_suggest"
@@ -577,31 +634,32 @@ public final class SpawnSelectScreen extends Screen {
         for (Card card : outgoingCards) card.draw(graphics, mouseX, mouseY, partialTick, -10);
         int cardMouseX = mouseX;
         int cardMouseY = mouseY;
+        int topLayer = Math.min(cards.size(), 10) * 10;
         SelectionDissolve.render(graphics, confirmation, () -> {
             int layer = 0;
             for (var card : cards) {
-                if (card != front) card.draw(graphics, cardMouseX, cardMouseY, partialTick, layer++ * 10);
+                if (card != front) card.draw(graphics, cardMouseX, cardMouseY, partialTick, layer++ * topLayer / (float) cards.size());
             }
         });
-        if (foreground != null) foreground.draw(graphics, mouseX, mouseY, partialTick, cards.size() * 10);
+        if (foreground != null) foreground.draw(graphics, mouseX, mouseY, partialTick, topLayer);
         if (confirmation > 0) renderConfirmation(graphics, confirmation);
         positionDescription();
         graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, (cards.size() + 1) * 10);
+        graphics.pose().translate(0, 0, topLayer + 10);
         description.render(graphics, mouseX, mouseY, partialTick);
         graphics.flush();
         graphics.pose().popPose();
         if (hovered != null && (!description.visible || !description.isHovered())) {
             setTooltipForNextRenderPass(hovered.getTooltip(), DefaultTooltipPositioner.INSTANCE, true);
         }
-        if (expanded == null && choices.size() > PAGE_SIZE && confirmation == 0) {
-            SelectionText.centered(graphics, font, Component.literal((page() + 1) + " / " + ((choices.size() + PAGE_SIZE - 1) / PAGE_SIZE)),
+        if (expanded == null && pageCount() > 1 && confirmation == 0) {
+            SelectionText.centered(graphics, font, Component.literal((page() + 1) + " / " + pageCount()),
                     width / 2, height - 22, 0xffffff);
         }
         float suggestionOpacity = suggestionOpacity();
         if (suggestion != null && suggestionOpacity > 0) {
             graphics.pose().pushPose();
-            graphics.pose().translate(0, 0, (cards.size() + 1) * 10);
+            graphics.pose().translate(0, 0, topLayer + 10);
             int alpha = Math.max(4, Math.round(suggestionOpacity * 255)) << 24;
             SelectionText.centered(graphics, font, suggestion, width / 2, height - 56, alpha | (suggestionHovered ? 0xffff55 : 0xf2cd83));
 
@@ -610,7 +668,7 @@ public final class SpawnSelectScreen extends Screen {
         }
         if (confirmation < 1 && !submitted) {
             graphics.pose().pushPose();
-            graphics.pose().translate(0, 0, (cards.size() + 1) * 10);
+            graphics.pose().translate(0, 0, topLayer + 10);
             var hoveredSuggestion = suggestionAt(pointerX, pointerY);
             for (var card : cards) {
                 if (!card.visible || card.layout.opacity < 0.1F) continue;
@@ -619,7 +677,7 @@ public final class SpawnSelectScreen extends Screen {
                     var player = suggestionPlayers.get(marker.player());
                     if (player == null || marker.opacity() <= 0 || !marker.spawn().equals(id)) continue;
                     int x = Math.round(card.layout.x + card.layout.width * card.layout.scale / 2 + marker.offset()) - 4;
-                    int y = Math.round(card.layout.y + (CARD_HEIGHT - card.lift) * card.layout.scale) + 4;
+                    int y = card.suggestionY();
                     float opacity = marker.opacity() * card.layout.opacity * (1 - confirmation);
                     ClientParty.head(graphics, player, x, y, 8, false, opacity);
                     if (hoveredSuggestion != null && hoveredSuggestion.id().equals(marker.player()) && marker.active())
@@ -647,7 +705,7 @@ public final class SpawnSelectScreen extends Screen {
     }
 
     private float confirmationScale() {
-        return Math.max(0.1F, Math.min(1, Math.min((width - 32F) / CONFIRMATION_WIDTH, (height - 116F) / CARD_HEIGHT)));
+        return Math.max(0.1F, Math.min(1, fitCards(CONFIRMATION_WIDTH, cardHeight)));
     }
 
     private int confirmationTextWidth() {
@@ -754,7 +812,7 @@ public final class SpawnSelectScreen extends Screen {
         private float fromTilt;
 
         private Card(JsonObject choice) {
-            super(0, 0, CARD_WIDTH, CARD_HEIGHT, DefinitionJson.component(choice, "title"),
+            super(0, 0, CARD_WIDTH, cardHeight, DefinitionJson.component(choice, "title"),
                     button -> choose(choice));
             this.choice = choice;
             ResourceLocation requested = ResourceLocation.parse(choice.get("image").getAsString());
@@ -795,7 +853,11 @@ public final class SpawnSelectScreen extends Screen {
             setX(Math.round(layout.x));
             setY(Math.round(layout.y - lift * layout.scale));
             setWidth(Math.round(layout.width * layout.scale));
-            setHeight(Math.round(CARD_HEIGHT * layout.scale));
+            setHeight(Math.round(cardHeight * layout.scale));
+        }
+
+        private int suggestionY() {
+            return tiled ? getY() + 4 : Math.round(layout.y + (cardHeight - lift) * layout.scale) + 4;
         }
 
         @Override
@@ -809,7 +871,7 @@ public final class SpawnSelectScreen extends Screen {
             float confirmation = choice == selected ? confirmationProgress(now) : 0;
             float phase = (now % 20000L) / 20000F * Mth.TWO_PI;
             boolean flat = confirming || confirmation > 0 || expanded != null || layout.width > CARD_WIDTH;
-            float targetLift = (flat ? 0 : active ? 12 : choice == selected ? 4 : 0)
+            float targetLift = (flat ? 0 : active ? (tiled ? 7 : 12) : choice == selected ? 4 : 0)
                     + Mth.sin(phase * 5) * 2.5F * confirmation;
             lift = Mth.lerp(response, lift, targetLift);
             hover = Mth.lerp(response, hover, active ? 1 : 0);
@@ -824,12 +886,12 @@ public final class SpawnSelectScreen extends Screen {
         private void applyPose(GuiGraphics graphics) {
             graphics.pose().translate(layout.x, layout.y - lift * layout.scale, 0);
             graphics.pose().scale(layout.scale, layout.scale, 1);
-            graphics.pose().translate(CARD_WIDTH / 2F, CARD_HEIGHT / 2F, 0);
+            graphics.pose().translate(CARD_WIDTH / 2F, cardHeight / 2F, 0);
             graphics.pose().mulPose(Axis.ZP.rotationDegrees(tilt));
-            graphics.pose().translate(-CARD_WIDTH / 2F, -CARD_HEIGHT / 2F, 0);
+            graphics.pose().translate(-CARD_WIDTH / 2F, -cardHeight / 2F, 0);
         }
 
-        private void draw(GuiGraphics graphics, int mouseX, int mouseY, float partialTick, int layer) {
+        private void draw(GuiGraphics graphics, int mouseX, int mouseY, float partialTick, float layer) {
             if (layout.opacity < 0.02F) return;
             isHovered = this == hovered;
             graphics.pose().pushPose();
@@ -844,44 +906,46 @@ public final class SpawnSelectScreen extends Screen {
             graphics.pose().pushPose();
             applyPose(graphics);
             graphics.setColor(1, 1, 1, layout.opacity);
-            boolean borders = net.minecraft.util.GsonHelper.getAsBoolean(catalog, "card_borders", true);
-            if (!borders || cover.equals(FALLBACK)) blit(graphics, cover, 0, 0, CARD_WIDTH, CARD_HEIGHT);
-            else blit(graphics, cover, 4, 4, CARD_WIDTH - 8, CARD_HEIGHT - 8);
+            boolean borders = settings.cardBorders();
+            int inset = borders && !cover.equals(FALLBACK) ? 4 : 0;
+            blit(graphics, cover, inset, inset, CARD_WIDTH - 2 * inset, cardHeight - 2 * inset,
+                    (CARD_HEIGHT - cardHeight) / 2, CARD_HEIGHT - 2 * inset);
             int frameWidth = Math.round(layout.width);
             if (!borders) {
-                if (frameWidth > CARD_WIDTH) graphics.fill(CARD_WIDTH, 0, frameWidth, CARD_HEIGHT, 0x99000000);
-            } else if (frameWidth == CARD_WIDTH) blit(graphics, CARD, 0, 0, CARD_WIDTH, CARD_HEIGHT);
+                if (frameWidth > CARD_WIDTH) graphics.fill(CARD_WIDTH, 0, frameWidth, cardHeight, 0x99000000);
+            } else if (frameWidth == CARD_WIDTH) blit(graphics, tiled ? TILE : CARD, 0, 0, CARD_WIDTH, cardHeight, 0, cardHeight);
             else {
                 RenderSystem.enableBlend();
                 RenderSystem.defaultBlendFunc();
-                graphics.blit(EXPANDED, 0, 0, 0, 0, frameWidth - 3, CARD_HEIGHT, EXPANDED_WIDTH, CARD_HEIGHT);
-                graphics.blit(EXPANDED, frameWidth - 3, 0, EXPANDED_WIDTH - 3, 0, 3, CARD_HEIGHT, EXPANDED_WIDTH, CARD_HEIGHT);
+                ResourceLocation frame = tiled ? TILE_EXPANDED : EXPANDED;
+                graphics.blit(frame, 0, 0, 0, 0, frameWidth - 3, cardHeight, EXPANDED_WIDTH, cardHeight);
+                graphics.blit(frame, frameWidth - 3, 0, EXPANDED_WIDTH - 3, 0, 3, cardHeight, EXPANDED_WIDTH, cardHeight);
                 RenderSystem.disableBlend();
             }
             graphics.setColor(1, 1, 1, 1);
             int textAlpha = Math.round(layout.opacity * 255) << 24;
             int selectionAlpha = Math.round(selection * layout.opacity * 255);
             int hoverAlpha = Math.round(hover * (1 - selection) * layout.opacity * 255);
-            if (selectionAlpha > 0) graphics.renderOutline(2, 2, 124, 188, selectionAlpha << 24 | 0xf2cd83);
-            if (hoverAlpha > 0) graphics.renderOutline(2, 2, 124, 188, hoverAlpha << 24 | 0xeeeeee);
+            if (selectionAlpha > 0) graphics.renderOutline(2, 2, CARD_WIDTH - 4, cardHeight - 4, selectionAlpha << 24 | 0xf2cd83);
+            if (hoverAlpha > 0) graphics.renderOutline(2, 2, CARD_WIDTH - 4, cardHeight - 4, hoverAlpha << 24 | 0xeeeeee);
             boolean outline = net.minecraft.util.GsonHelper.getAsBoolean(choice, "outline", true);
             float titleScale = Math.max(1.5F, Math.min(2, 114F / Math.max(1, font.width(getMessage()))));
             var lines = font.split(getMessage(), (int) (114 / titleScale));
             lines = lines.subList(0, Math.min(3, lines.size()));
             int titleHeight = Math.round(((lines.size() - 1) * font.lineHeight + 8) * titleScale);
             graphics.pose().pushPose();
-            graphics.pose().translate(7, CARD_HEIGHT - 18 - titleHeight, 0);
+            graphics.pose().translate(7, cardHeight - 18 - titleHeight, 0);
             graphics.pose().scale(titleScale, titleScale, 1);
             for (int index = 0; index < lines.size(); index++) SelectionText.draw(graphics, font, lines.get(index), 0, index * font.lineHeight, textAlpha | 0xffffff, outline);
             graphics.pose().popPose();
             String subtitle = DefinitionJson.component(choice, "subtitle").getString();
-            SelectionText.draw(graphics, font, font.plainSubstrByWidth(subtitle, 114), 7, CARD_HEIGHT - 15, textAlpha | 0xdddddd, outline);
+            SelectionText.draw(graphics, font, font.plainSubstrByWidth(subtitle, 114), 7, cardHeight - 15, textAlpha | 0xdddddd, outline);
             int descriptionAlpha = Math.round(layout.details * layout.opacity * 255);
             if (descriptionAlpha >= 4 && frameWidth > 140) {
                 var description = font.split(DefinitionJson.component(choice, "description"), 230);
-                descriptionScroll = Math.min(descriptionScroll, Math.max(0, description.size() * font.lineHeight - 170));
+                descriptionScroll = Math.min(descriptionScroll, Math.max(0, description.size() * font.lineHeight - (cardHeight - 22)));
                 graphics.enableScissor(Math.round(layout.x + 132 * layout.scale), getY() + Math.round(9 * layout.scale),
-                        Math.round(layout.x + Math.min(366, frameWidth - 8) * layout.scale), getY() + Math.round(183 * layout.scale));
+                        Math.round(layout.x + Math.min(366, frameWidth - 8) * layout.scale), getY() + Math.round((cardHeight - 9) * layout.scale));
                 for (int index = 0; index < description.size(); index++) {
                     SelectionText.draw(graphics, font, description.get(index), 134, 10 + index * font.lineHeight - (int) descriptionScroll,
                             descriptionAlpha << 24 | 0xffffff, outline);
@@ -889,7 +953,7 @@ public final class SpawnSelectScreen extends Screen {
                 graphics.disableScissor();
             }
             if (choice.has("requires_slots")) {
-                graphics.fill(0, 0, frameWidth, CARD_HEIGHT, Math.round(150 * layout.opacity) << 24);
+                graphics.fill(0, 0, frameWidth, cardHeight, Math.round(150 * layout.opacity) << 24);
             }
             if (choice.has("remaining")) {
                 var count = Component.translatable("screen.kingdomsheritage.spawn_remaining", choice.get("remaining").getAsInt());
@@ -900,10 +964,10 @@ public final class SpawnSelectScreen extends Screen {
         }
     }
 
-    private static void blit(GuiGraphics graphics, ResourceLocation texture, int x, int y, int width, int height) {
+    private static void blit(GuiGraphics graphics, ResourceLocation texture, int x, int y, int width, int height, int v, int textureHeight) {
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
-        graphics.blit(texture, x, y, 0, 0, width, height, width, height);
+        graphics.blit(texture, x, y, 0, v, width, height, width, textureHeight);
         RenderSystem.disableBlend();
     }
 }

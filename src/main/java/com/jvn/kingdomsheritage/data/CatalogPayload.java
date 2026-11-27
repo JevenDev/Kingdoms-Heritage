@@ -19,6 +19,8 @@ public final class CatalogPayload {
         var json = new JsonObject();
         if (selection.guiScale() > 0) json.addProperty("gui_scale", selection.guiScale());
         json.addProperty("card_borders", selection.cardBorders());
+        json.addProperty("card_layout", selection.cardLayout().name().toLowerCase(Locale.ROOT));
+        json.addProperty("cards_per_page", selection.cardsPerPage());
         json.addProperty("kit_preview", selection.kitPreview().name().toLowerCase(Locale.ROOT));
         JsonArray spawns = new JsonArray();
         for (var spawn : definitions.values()) {
