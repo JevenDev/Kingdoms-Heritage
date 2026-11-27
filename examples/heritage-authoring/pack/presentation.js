@@ -34,8 +34,8 @@ class Card {
   pose(){return {...this.layout,height:this.height,y:f(this.layout.y-f(this.lift*this.layout.scale)),tilt:this.tilt,hover:this.hover,selection:this.selection};}
 }
 class Cards {
-  constructor(ids,width,height,now,{tiled=false,fullPage=ids.length}={}){
-    this.tiled=tiled;this.cardHeight=tiled?128:192;this.selected=null;this.expanded=null;this.confirming=false;this.confirmationFrom=0;this.confirmationStarted=now;this.reset(ids,width,height,now,fullPage);
+  constructor(ids,width,height,now,{tiled=false,fullPage=ids.length,footerSpace=0}={}){
+    this.footerSpace=footerSpace;this.tiled=tiled;this.cardHeight=tiled?128:192;this.selected=null;this.expanded=null;this.confirming=false;this.confirmationFrom=0;this.confirmationStarted=now;this.reset(ids,width,height,now,fullPage);
   }
   reset(ids,width,height,now,fullPage=this.fullPage){this.width=width;this.height=height;this.fullPage=fullPage;this.cards=ids.map(id=>new Card(id,this.tiled));this.preview=this.expanded??(ids.includes(this.selected)?this.selected:ids[0]);this.renderedAt=now;this.layout(now,false);}
   turn(ids,direction,now){
@@ -56,7 +56,8 @@ class Cards {
   progress(now){return lerp(ease(f((now-this.confirmationStarted)/550)),this.confirmationFrom,this.confirming?1:0);}
   confirm(id,value,now){this.confirmationFrom=this.progress(now);this.confirmationStarted=now;this.confirming=value;if(value){this.selected=this.preview=id;this.expanded=null;}this.layout(now,true);}
   expand(id,now){this.selected=this.preview=id;this.expanded=this.expanded===null?id:null;this.layout(now,true);}
-  fit(width,height){return Math.min(f(Math.max(1,this.width-32)/width),f(Math.max(1,this.height-116)/height));}
+  cardAreaHeight(){return Math.max(1,this.height-116-(!this.confirming&&this.expanded===null?this.footerSpace:0));}
+  fit(width,height){return Math.min(f(Math.max(1,this.width-32)/width),f(this.cardAreaHeight()/height));}
   layout(now,animate){
     const count=this.cards.length;if(!count)return;
     const width=this.confirming?344:this.expanded!==null?374:128,grid=this.tiled&&!this.confirming&&this.expanded===null;
@@ -72,7 +73,7 @@ class Cards {
     this.columns=columns;
     const groupHeight=grid?tileSpan(Math.ceil(count/columns)):this.cardHeight;
     const step=grid?f(144*scale):count<=1?0:Math.min(f(144*scale),f(f(this.width-32-f(128*scale))/(count-1)));
-    const top=this.confirming?Math.round(f((this.height-f(this.cardHeight*scale))/2)):Math.round(f(40+f((this.height-116-f(groupHeight*scale))/2)));
+    const top=this.confirming?Math.round(f((this.height-f(this.cardHeight*scale))/2)):Math.round(f(40+f((this.cardAreaHeight()-f(groupHeight*scale))/2)));
     this.cards.forEach((card,index)=>{
       const open=card.id===this.expanded,visible=this.expanded===null||open,row=Math.floor(index/columns),rowCount=Math.min(columns,count-row*columns);
       const group=this.confirming||this.expanded!==null?f(width*scale):f(f(128*scale)+f((rowCount-1)*step));

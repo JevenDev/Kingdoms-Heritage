@@ -1782,6 +1782,8 @@
     }
   ],
   "translations": {
+    "kingdomsheritage.configuration.reducedMotion": "Reduced Motion",
+    "kingdomsheritage.configuration.reducedMotion.tooltip": "Skip the arrival camera and player animation. Keep the fade, dialogue, and continue prompts.",
     "kingdomsheritage.configuration.selectionMusic": "Character Creation Music",
     "kingdomsheritage.configuration.selectionMusicMode": "Music Track",
     "kingdomsheritage.configuration.selectionMusicMode.tooltip": "Applies the next time you enter character creation. Alternate switches tracks between sessions. Pick a track to repeat it every session.",
@@ -1819,6 +1821,9 @@
     "structure.minecraft.village_snowy": "Snowy Village",
     "structure.minecraft.village_taiga": "Taiga Village",
     "screen.kingdomsheritage.location": "Choose your starting location",
+    "screen.kingdomsheritage.spawn_groups": "Choose a location group",
+    "screen.kingdomsheritage.other_locations": "Other locations",
+    "screen.kingdomsheritage.back_to_groups": "Back to groups",
     "screen.kingdomsheritage.confirm_choice": "Is this your choice?",
     "screen.kingdomsheritage.choose_another": "Choose another",
     "screen.kingdomsheritage.confirm_kit": "Yes, choose kit",

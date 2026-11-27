@@ -297,6 +297,34 @@ a.content-asset:hover { background:var(--panel); }
 .location-card-fields { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; width:100%; max-width:280px; }
 .location-card-fields > .stack { min-width:0; margin:0; }
 .location-card-fields input[type=number] { width:100%; }
+#group-card-layout-field { width:min(100%, 280px); margin:0; }
+.group-toolbar { display:flex; align-items:center; gap:12px; }
+.group-toolbar p { margin:0; }
+#spawn-group-list { display:grid; gap:16px; margin-top:16px; max-width:840px; }
+.spawn-group { padding:12px; border:1px solid var(--line); }
+.spawn-group h3 { margin:0 0 10px; }
+.spawn-group-head { display:grid; grid-template-columns:54px minmax(0,1fr) auto; align-items:start; gap:12px; }
+.spawn-group-cover { width:54px; height:81px; object-fit:cover; image-rendering:pixelated; }
+.spawn-group-fields { display:flex; align-items:end; flex-wrap:wrap; gap:8px; min-width:0; }
+.spawn-group-fields label { margin:0; }
+.spawn-group-fields .stack { flex:1 1 150px; min-width:0; }
+.spawn-group-fields input[type=text] { width:100%; }
+.spawn-group-actions { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
+.group-drag-handle { padding:6px; cursor:grab; }
+.group-members { display:grid; gap:2px; list-style:none; margin:8px 0 0; padding:0; min-height:36px; }
+.group-member { display:flex; align-items:center; gap:4px; padding:4px; border:1px solid var(--line-soft); cursor:grab; }
+.group-member span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.group-member select { width:min(180px, 42%); max-width:min(180px, 42%); }
+.group-empty { margin:0; padding:8px 4px; }
+.spawn-group.group-drop { outline:2px solid var(--accent-strong); }
+.group-member.group-drop-before { box-shadow:0 -2px 0 var(--accent-strong); }
+.group-member.group-drop-after { box-shadow:0 2px 0 var(--accent-strong); }
+@media (max-width:600px) {
+  .spawn-group-head { grid-template-columns:42px minmax(0,1fr); }
+  .spawn-group-cover { width:42px; height:63px; }
+  .spawn-group-actions { grid-column:2; }
+}
+[data-group-layout=tiles] .spawn-group-cover { height:auto; aspect-ratio:1; }
 #animation-drop { margin-top:4px; }
 #animation-import { width:min(480px,calc(100vw - 48px)); }
 #animation-import form, .animation-views { display:grid; gap:12px; }

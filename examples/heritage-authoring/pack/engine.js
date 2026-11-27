@@ -241,6 +241,45 @@ function locationDocument(entry,namespace,{strict=true,resolveIntro,kits}) {
   document.kits=copy(kits);
   return document;
 }
+function groupImagePath(id){
+  const normalized=resourceId(id),colon=normalized.indexOf(':');
+  return 'assets/'+normalized.slice(0,colon)+'/'+normalized.slice(colon+1);
+}
+function groupPicture(state,id){
+  if(typeof id!=='string'||!id)return '';
+  const picture=state?.groupPictures?.[id];if(picture)return picture.data;
+  const imported=state?.importedFiles?.resources?.find(file=>file.path===groupImagePath(id));
+  return imported&&!imported.text?'data:image/png;base64,'+imported.base64:'';
+}
+function validateGroups(selection){
+  const fail=(field,message,path=[field])=>{throw Object.assign(fieldError('spawnGroups',message),{path});};
+  if(selection.spawn_groups_enabled!==undefined&&typeof selection.spawn_groups_enabled!=='boolean')fail('spawn_groups_enabled','Use true or false.');
+  if(selection.group_card_layout!==undefined&&!['row','tiles'].includes(selection.group_card_layout))fail('group_card_layout','Choose Row or Tiles for group cards.');
+  if(selection.spawn_groups===undefined)return;
+  if(!Array.isArray(selection.spawn_groups)||selection.spawn_groups.length>50)fail('spawn_groups','Use a list of up to 50 spawn groups.');
+  const assigned=new Set();
+  for(const [index,group] of selection.spawn_groups.entries()){
+    const path=['spawn_groups',index],name='Group '+(index+1);
+    if(!object(group))fail('spawn_groups',name+' must be an object.',path);
+    const title=Object.hasOwn(group,'title')?group.title:group.title_key;
+    if(typeof title!=='string'||!title.trim()||title.length>120)fail('spawn_groups',name+' needs a title from 1 to 120 characters.',[...path,'title']);
+    if(group.title_key!==undefined&&(typeof group.title_key!=='string'||group.title_key.length>256))fail('spawn_groups',name+' has an invalid translation key.',[...path,'title_key']);
+    if(group.image!==undefined){
+      try{resource(group.image,'Group picture');}
+      catch(error){fail('spawn_groups',error.message,[...path,'image']);}
+    }
+    if(group.locations===undefined)continue;
+    if(!Array.isArray(group.locations)||group.locations.length>128)fail('spawn_groups',name+' needs a list of location IDs.',[...path,'locations']);
+    for(const [member,id] of group.locations.entries()){
+      const memberPath=[...path,'locations',member];
+      try{resource(id,'Location ID');}
+      catch(error){fail('spawn_groups',error.message,memberPath);}
+      const normalized=resourceId(id);
+      if(assigned.has(normalized))fail('spawn_groups',normalized+' can appear in only one group.',memberPath);
+      assigned.add(normalized);
+    }
+  }
+}
 function previewFiles(state,catalog,exporting,dataMetadata) {
   const files=[],kitIds=new Map(),namespace=state.namespace??'',ranks=new Map(orderedKitIds(state,catalog).map((id,index)=>[id,index]));
   const add=(path,document,source)=>files.push(exporting?{path,content:source??JSON.stringify(document,null,2)+'\n'}:{path,document});
@@ -325,6 +364,15 @@ function inspect(state,catalog,{exporting=false,resources=exporting}={}) {
   report('Cards per page',()=>{
     const count=selection.cards_per_page;
     if(count!==undefined&&(!Number.isInteger(count)||count<1||count>2147483647))throw Object.assign(fieldError('cardsPerPage','Use a whole number from 1 to 2,147,483,647.'),{path:['cards_per_page']});
+  },undefined,selectionPath);
+  report('Spawn groups',()=>{
+    validateGroups(selection);
+    const images=new Set(selection.spawn_groups?.map(group=>group.image).filter(Boolean));
+    for(const id of images){
+      const picture=state.groupPictures?.[id];if(!picture)continue;
+      const bytes=resources?pictureBytes(picture):null;
+      resourceFiles.push({path:groupImagePath(id),...(resources?{content:bytes}:{})});
+    }
   },undefined,selectionPath);
   add(selectionPath,selection);
   report('Kit order',()=>{if(state.kitOrder!==undefined&&(!Array.isArray(state.kitOrder)||state.kitOrder.some(id=>typeof id!=='string')||new Set(state.kitOrder).size!==state.kitOrder.length))throw fieldError('kitOrder','List each kit at most once.');});
@@ -423,7 +471,7 @@ function inspect(state,catalog,{exporting=false,resources=exporting}={}) {
   return {files:errors.length?[]:files,resourceFiles:errors.length?[]:resourceFiles,pictureCount,previewFiles:errors.length?previewFiles(state,catalog,exporting,dataMetadata):files.filter(file=>file.document||typeof file.content==='string'),errors,issues,warnings:[...new Set(warnings)],kitCount:count,locationCount:spawnIds.size};
 }
 function build(state,catalog){return inspect(state,catalog,{exporting:true});}
-const api={copy,setBundledKits,bundledKits,bundledLocationIds,orderedKitIds,slug,fileId,resource,drafts,location,importSpawn,dimensionSuggestion,validateSpawn,build,inspect,emptyKit,types,fields,destinationFields,usesPicture,pictureId,pictureBytes,selectionPath,selectionDocument,kitPreview};
+const api={copy,setBundledKits,bundledKits,bundledLocationIds,orderedKitIds,slug,fileId,resource,drafts,location,importSpawn,dimensionSuggestion,validateSpawn,build,inspect,emptyKit,types,fields,destinationFields,usesPicture,pictureId,pictureBytes,groupPicture,selectionPath,selectionDocument,kitPreview};
 if(typeof module!=='undefined')module.exports=api;
 else globalThis.HeritagePack=api;
 })();

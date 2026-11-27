@@ -5,6 +5,20 @@ const Scenes=typeof module!=='undefined'?require('../editor/scenes.js'):Heritage
 const compareText=(a,b)=>a<b?-1:a>b?1:0;
 const pageSize=10;
 const defaultCardsPerPage=layout=>layout==='tiles'?8:pageSize;
+const defaultGroupImage='kingdomsheritage:textures/gui/locations/default.png';
+const locationId=id=>id.includes(':')?id:'minecraft:'+id;
+function locationGroups(spawns,definitions){
+  const byId=new Map(spawns.map(spawn=>[spawn.id,spawn])),assigned=new Set(),groups=[];
+  for(const [index,entry] of definitions.entries()){
+    const members=(entry.locations??[]).map(locationId);
+    const locations=members.filter(id=>byId.has(id)).map(id=>byId.get(id));
+    members.forEach(id=>assigned.add(id));
+    if(locations.length)groups.push({...entry,id:'@group:'+index,image:entry.image??defaultGroupImage,locations});
+  }
+  const other=spawns.filter(spawn=>!assigned.has(spawn.id));
+  if(groups.length&&other.length)groups.push({id:'@group:other',title_key:'screen.kingdomsheritage.other_locations',title:'Other locations',image:defaultGroupImage,locations:other});
+  return groups;
+}
 const compare=(a,b)=>{
   const [an,ap]=a.id.split(':'),[bn,bp]=b.id.split(':');
   return (a.order??0)-(b.order??0)||compareText(ap,bp)||compareText(an,bn);
@@ -24,6 +38,7 @@ function catalog(output,bundled) {
   const selection=settings?(settings.document??JSON.parse(settings.content)):bundled.selection;
   const cardLayout=selection?.card_layout==='tiles'?'tiles':'row',count=selection?.cards_per_page;
   const result={...Object.fromEntries(Object.entries(entries).map(([kind,values])=>[kind,[...values.values()].sort(compare)])),introScene:selection?.intro_scene,guiScale:selection?.gui_scale??0,cardBorders:selection?.card_borders!==false,cardLayout,cardsPerPage:Number.isInteger(count)&&count>=1&&count<=2147483647?count:defaultCardsPerPage(cardLayout),kitPreview:selection?.kit_preview??'inventory'};
+  if(selection?.spawn_groups_enabled===true){result.spawnGroups=selection.spawn_groups??[];result.groupCardLayout=selection.group_card_layout??'row';}
   for(const spawn of result.spawns){const selectors=spawn.kits;spawn.kits=result.kits.filter(kit=>!selectors?.length||selectors.some(selector=>selector.startsWith('#')?(kit.tags??[]).some(tag=>K.normalize(tag)===K.normalize(selector.slice(1))):K.normalize(selector)===kit.id)).map(kit=>kit.id);}
   return result;
 }
@@ -185,6 +200,20 @@ class Session {
     this.partySize=size;
     const regularFits=this.locations.some(spawn=>!spawn.fallback_only&&this.fits(spawn));
     this.choices.spawns=this.locations.filter(spawn=>!spawn.fallback_only||!regularFits);
+    this.groups=locationGroups(this.choices.spawns,this.choices.spawnGroups??[]);
+    if(!this.groups.some(group=>group.id===this.groupId))this.groupId=null;
+  }
+  locationScreen(){
+    const group=this.groups.find(entry=>entry.id===this.groupId),choosingGroup=!group&&this.groups.length>0;
+    const cardLayout=choosingGroup?this.choices.groupCardLayout:this.choices.cardLayout;
+    return {group,choosingGroup,spawns:group?.locations??(choosingGroup?this.groups:this.choices.spawns),cardLayout,
+      cardsPerPage:choosingGroup?defaultCardsPerPage(cardLayout):this.choices.cardsPerPage};
+  }
+  openGroup(id){
+    this.groupId=this.groups.find(group=>group.id===id)?.id??null;
+  }
+  focusLocation(id){
+    this.groupId=this.groups.find(group=>group.locations.some(spawn=>spawn.id===id))?.id??null;
   }
   remaining(spawn){
     return spawn.max_uses===undefined?undefined:Math.max(0,spawn.max_uses-(this.used.get(spawn.id)??0));
@@ -193,6 +222,7 @@ class Session {
     return spawn.max_uses===undefined||this.remaining(spawn)>=this.partySize;
   }
   restart(){
+    this.groupId=null;
     this.setPartySize(1);
     this.phase=this.shopOnly?'kit-shop':'location';this.kit=this.shopOnly?this.choices.kits[0]:null;
     this.spawn=null;this.arrival=null;this.kitIndex=0;this.poolIndex=null;this.purchases=[];
@@ -225,6 +255,7 @@ class Session {
     if(this.phase!=='location')return;
     const spawn=this.choices.spawns.find(entry=>entry.id===id);
     if(!spawn||!this.fits(spawn))throw new Error('Choose an available location.');
+    this.focusLocation(id);
     this.spawn=spawn;this.phase='location-confirm';this.kitIndex=0;this.kit=this.allowed()[0];this.purchases=[];
   }
   select(index){

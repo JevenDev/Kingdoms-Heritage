@@ -97,28 +97,39 @@ document.addEventListener('click',event=>{
   const url=new URL(link.href,location.href);if(url.origin!==location.origin||!['kit-editor.html','gallery.html'].some(file=>url.pathname.endsWith('/'+file)))return;
   event.preventDefault();const kind=url.pathname.endsWith('/kit-editor.html')?'kit':'intro',draft=url.searchParams.get('draft'),stage=url.searchParams.get('edit');if(stage&&draft)editorStages.set(kind+':'+draft,stage);openEmbedded(kind,draft,url.searchParams.get('create')==='1',link.hasAttribute('data-destination-intro')?Number(link.dataset.destinationIntro):null);
 });
+const groupsEnabled=()=>state?.selectionMetadata?.spawn_groups_enabled===true;
+const steps=()=>groupsEnabled()?['pack','locations','groups','preview','export']:W.steps;
+function groupNavigation(){
+  const nav=W.navigation(currentStep,locationPart,embeddedSession?.kind,returnToReview);
+  if(!groupsEnabled()||embeddedSession||returnToReview)return nav;
+  if(currentStep==='groups')return {back:'locations',next:'preview',backLabel:'Back to locations',nextLabel:'Review and preview'};
+  if(currentStep==='locations'&&nav.next==='preview')return {...nav,next:'groups',nextLabel:'Organize groups'};
+  if(currentStep==='preview')return {...nav,back:'groups',backLabel:'Back to groups'};
+  return nav;
+}
 function updateSteps(){
-  const navigation=W.navigation(currentStep,locationPart,embeddedSession?.kind,returnToReview);$('toggle-content-browser').hidden=currentStep!=='locations';updateContentBrowser();
+  const navigation=groupNavigation();$('toggle-content-browser').hidden=currentStep!=='locations';updateContentBrowser();
   $('step-back').hidden=currentStep==='pack'||currentStep==='locations'||!!embeddedSession;$('step-next').hidden=currentStep==='export'||currentStep==='locations'||!!embeddedSession;
   const blocked=currentStep==='preview'&&output?.errors.length;
   $('step-back').textContent='Back';$('step-back').setAttribute('aria-label',navigation.backLabel);$('step-next').textContent=currentStep==='locations'&&!active()?(state.keepLocations?'Review and preview':'Add a location'):navigation.nextLabel;
   if(blocked)$('step-next').textContent='Fix '+output.errors.length+' issue'+(output.errors.length===1?'':'s');$('step-next').disabled=currentStep==='preview'&&state.locations.some(entry=>pictureRequests.has(entry));
   $('close-embedded-editor').textContent=returnToReview?'Return to review':'Location assignments';$('close-embedded-editor').hidden=!embeddedSession||!active();$('close-embedded-editor').disabled=!!embeddedSession&&$('embedded-editor').dataset.ready!=='true';$('editor-new-entry').hidden=!embeddedSession||embeddedSession.library;$('editor-new-entry').disabled=$('close-embedded-editor').disabled;
   $('editor-new-entry').textContent='Create another '+(embeddedSession?.kind??'entry');document.querySelector('.pack-history-actions').hidden=!!embeddedSession;
-  $('step-status').textContent=embeddedSession?'Editing '+embeddedSession.kind+' · '+(active()?.fields.title||'Untitled location'):currentStep==='locations'?(active()?.fields.title||'Starting locations')+' · '+({details:'Location',kits:'Kits',intro:'Intro'}[locationPart]):'Step '+(W.steps.indexOf(currentStep)+1)+' of '+W.steps.length;
+  $('step-status').textContent=embeddedSession?'Editing '+embeddedSession.kind+' · '+(active()?.fields.title||'Untitled location'):currentStep==='locations'?(active()?.fields.title||'Starting locations')+' · '+({details:'Location',kits:'Kits',intro:'Intro'}[locationPart]):'Step '+(steps().indexOf(currentStep)+1)+' of '+steps().length;
 }
 function advance(direction){
   if(currentStep==='preview'&&direction==='next'&&output?.errors.length){document.querySelector('#export-errors button')?.click();return;}
-  if(currentStep==='locations'&&!active()&&direction==='next'){if(state.keepLocations)setStep('preview');else $('new-location').click();return;}
-  const target=W.navigation(currentStep,locationPart,embeddedSession?.kind,returnToReview)[direction];if(target==='finish'){finishEmbedded();return;}
+  if(currentStep==='locations'&&!active()&&direction==='next'){if(state.keepLocations)setStep(groupsEnabled()?'groups':'preview');else $('new-location').click();return;}
+  const target=groupNavigation()[direction];if(target==='finish'){finishEmbedded();return;}
   if(['details','kits','intro'].includes(target)){setLocationPart(target);$('pack-content').scrollTop=0;document.querySelector('[data-location-section-button="'+target+'"]').focus({preventScroll:true});}else setStep(target);
 }
 function setStep(value,{history=true,focus=true}={}){
   if(!closeEmbedded())return;const restoreReview=value==='preview'&&returnToReview?reviewReturn:null;
   if(history)$('project-status').textContent='';
-  currentStep=W.step(value);if(currentStep!=='locations')returnToReview=false;document.body.dataset.workspaceStep=currentStep;if(['preview','export'].includes(currentStep))revealValidation=true;
+  currentStep=value==='groups'?(groupsEnabled()?'groups':'locations'):W.step(value);if(currentStep!=='locations')returnToReview=false;document.body.dataset.workspaceStep=currentStep;if(['preview','export'].includes(currentStep))revealValidation=true;
   for(const panel of document.querySelectorAll('[data-pack-panel]'))panel.hidden=panel.dataset.packPanel!==currentStep;
   for(const button of document.querySelectorAll('[data-pack-step]'))if(button.dataset.packStep===currentStep)button.setAttribute('aria-current','step');else button.removeAttribute('aria-current');
+  if(currentStep==='groups')groupEditor.render();
   updateSteps();if(state)renderOutput();
   if(history){const url=new URL(location.href);url.searchParams.set('step',currentStep);if(projects)url.searchParams.set('pack',projects.active);if(state.active)url.searchParams.set('location',state.active);window.history.pushState(null,'',url);}
   $('pack-content').scrollTop=restoreReview?.scrollTop??0;
@@ -137,9 +148,10 @@ function fixIssue(issue){
     if(issue.field!=='path'&&catalog.kits.some(draft=>draft.id===issue.kitId))openEmbedded('kit',issue.kitId);else showKitLibrary(issue.kitId,issue.field==='path');return;
   }
   if(issue.locationId){state.active=issue.locationId;renderLocation();setStep('locations');}
+  else if(issue.field==='spawnGroups')setStep(groupsEnabled()?'groups':'pack');
   else setStep(['name','namespace','description','guiScale','kitPreview','cardBorders','cardLayout','cardsPerPage','introScene'].includes(issue.field)?'pack':'locations');
   if(issue.locationId)setLocationPart(issue.field==='intro'?'intro':issue.field==='kits'?'kits':'details');returnToReview=returning;updateSteps();
-  const selector=issue.locationId?(issue.destination!==undefined?'[data-destination="'+issue.destination+'"][data-destination-field="'+issue.field+'"]':issue.field==='path'?'#location-id':issue.field==='intro'?'#location-intro':issue.field==='kits'?'#kit-mode':'[data-location-field="'+issue.field+'"]'):({'name':'#pack-name','namespace':'#namespace','description':'#pack-description','guiScale':'#pack-gui-scale','kitPreview':'#pack-kit-preview','cardBorders':'#pack-card-borders','cardLayout':'#pack-card-layout','cardsPerPage':'#pack-cards-per-page','introScene':'#pack-custom-scene'})[issue.field]??'#kit-mode';
+  const selector=issue.locationId?(issue.destination!==undefined?'[data-destination="'+issue.destination+'"][data-destination-field="'+issue.field+'"]':issue.field==='path'?'#location-id':issue.field==='intro'?'#location-intro':issue.field==='kits'?'#kit-mode':'[data-location-field="'+issue.field+'"]'):({'name':'#pack-name','namespace':'#namespace','description':'#pack-description','guiScale':'#pack-gui-scale','kitPreview':'#pack-kit-preview','cardBorders':'#pack-card-borders','cardLayout':'#pack-card-layout','cardsPerPage':'#pack-cards-per-page','introScene':'#pack-custom-scene','spawnGroups':groupsEnabled()?'#groups-heading':'#pack-spawn-groups'})[issue.field]??'#kit-mode';
   const field=document.querySelector(selector)??$('kit-mode');for(let parent=field.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;field.focus();
 }
 function locationDescription(entry) {
@@ -393,7 +405,7 @@ const assignEntry=element('button',{id:'assign-current-entry',type:'button'});$(
 assignEntry.addEventListener('click',()=>{if(!flushEmbedded()||!embeddedSession||!active())return;W.attach(state,embeddedSession.kind,embeddedSession.id);historyLabel='Assign '+embeddedSession.kind;renderKits();kitChoices();introOptions();changed();});
 const testPack=element('button',{id:'workspace-preview',type:'button'},'Test pack');document.querySelector('.pack-toolbar-actions').prepend(testPack);$('close-embedded-editor').classList.remove('primary');
 testPack.addEventListener('click',()=>{if(!flushEmbedded())return;if(output?.errors.length){setStep('preview');return;}coverageView?.open();});
-for(const [step,label] of [['pack','Pack settings'],['locations','Workspace'],['preview','Review'],['export','Export']])document.querySelector('[data-pack-step="'+step+'"]').textContent=label;
+for(const [step,label] of [['pack','Pack settings'],['locations','Workspace'],['groups','Groups'],['preview','Review'],['export','Export']])document.querySelector('[data-pack-step="'+step+'"]').textContent=label;
 document.querySelector('.pack-steps').setAttribute('aria-label','Pack workspace');
 let searchReturnFocus;
 function focusContentSearch(){
@@ -769,13 +781,42 @@ $('preview-animation').addEventListener('click',()=>{
 function updateCardPageDefault(){
   $('pack-cards-per-page').placeholder=HeritageFlow.defaultCardsPerPage(state.selectionMetadata?.card_layout)+' (default)';
 }
+const groupEditor=HeritageGroups.mount(document.querySelector('[data-pack-panel="groups"]'),{
+  state:()=>state,
+  locations:()=>[
+    ...orderedLocations().map(entry=>({id:state.namespace+':'+entry.path,title:entry.fields.title||entry.path})),
+    ...P.bundledLocationIds(state).map(id=>({id,title:state.bundledLocations?.[id]?.title??shipped.spawns.find(spawn=>spawn.id===id)?.title??id}))
+  ],
+  changed:label=>{historyLabel=label;historyGroup='';changed();}
+});
+function updateGroupControls(){
+  $('pack-spawn-groups').checked=groupsEnabled();
+  $('group-card-layout-field').hidden=!groupsEnabled();
+  $('pack-group-card-layout').value=state.selectionMetadata?.group_card_layout??'row';
+  document.querySelector('[data-pack-step="groups"]').hidden=!groupsEnabled();
+  if(currentStep==='groups'){
+    if(groupsEnabled())groupEditor.render();
+    else setStep('locations',{history:false,focus:false});
+  }
+}
+function remapGroupMembers(ids){
+  const groups=state.selectionMetadata?.spawn_groups;
+  if(!Array.isArray(groups))return;
+  for(const group of groups)if(Array.isArray(group?.locations)){
+    group.locations=group.locations.flatMap(id=>{
+      if(typeof id!=='string')return [id];
+      const key=id.includes(':')?id:'minecraft:'+id;
+      return ids.has(key)?(ids.get(key)?[ids.get(key)]:[]):[id];
+    });
+  }
+}
 function render({refreshOutput=true}={}) {
   for(const [id,key] of [['pack-name','name'],['namespace','namespace'],['pack-description','description']])$(id).value=state[key];
   $('pack-gui-scale').value=String(state.guiScale??0);
   $('pack-card-borders').checked=state.selectionMetadata?.card_borders!==false;
   $('pack-card-layout').value=state.selectionMetadata?.card_layout??'row';
   $('pack-cards-per-page').value=String(state.selectionMetadata?.cards_per_page??'');
-  updateCardPageDefault();
+  updateCardPageDefault();updateGroupControls();
   $('pack-kit-preview').value=P.kitPreview(state)??'inventory';
   updateScenePicker();animationStatus('');
   $('keep-locations').checked=state.keepLocations;$('keep-kits').checked=state.keepKits;
@@ -796,7 +837,11 @@ $('confirm-new-pack').addEventListener('click',()=>{
 });
 window.addEventListener('storage',event=>{if(['heritage.kitCreator.v1','heritage.introEditor.v1'].includes(event.key))refresh();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
-for(const [id,key] of [['pack-name','name'],['namespace','namespace'],['pack-description','description']])$(id).addEventListener('input',event=>{state[key]=event.target.value;changed({defer:true});});
+for(const [id,key] of [['pack-name','name'],['namespace','namespace'],['pack-description','description']])$(id).addEventListener('input',event=>{
+  const value=event.target.value;
+  if(key==='namespace')remapGroupMembers(new Map(state.locations.map(entry=>[state.namespace+':'+entry.path,value+':'+entry.path])));
+  state[key]=value;changed({defer:true});
+});
 for(const [id,key] of [['keep-locations','keepLocations'],['keep-kits','keepKits']])$(id).addEventListener('change',event=>{state[key]=event.target.checked;kitChoices();changed();});
 $('pack-gui-scale').addEventListener('change',event=>{
   const value=Number(event.target.value);if(value)state.guiScale=value;else delete state.guiScale;changed();
@@ -813,6 +858,15 @@ for(const [id,key,read] of [
   if(key==='card_layout')updateCardPageDefault();
   changed();
   if(key!=='card_borders')document.querySelector('[data-workspace-view="cards"]').click();
+});
+for(const [id,key,value] of [
+  ['pack-spawn-groups','spawn_groups_enabled',field=>field.checked],
+  ['pack-group-card-layout','group_card_layout',field=>field.value]
+])$(id).addEventListener('change',event=>{
+  const selection=P.selectionDocument(state);
+  selection[key]=value(event.target);state.selectionMetadata=selection;
+  historyLabel=key==='spawn_groups_enabled'?'Toggle spawn groups':'Change group card layout';
+  updateGroupControls();changed();
 });
 $('pack-kit-preview').addEventListener('change',event=>{
   state.kitPreview=event.target.value;
@@ -854,6 +908,7 @@ $('delete-location').addEventListener('click',()=>{
 });
 $('confirm-delete-location').addEventListener('click',()=>{
   if(!closeEmbedded()){$('delete-location-dialog').close();return;}
+  const removed=active();if(removed)remapGroupMembers(new Map([[state.namespace+':'+removed.path,null]]));
   state.locations=state.locations.filter(entry=>entry.id!==state.active);state.active=state.locations[0]?.id??'';$('delete-location-dialog').close();renderLocation();changed();
 });
 $('picture-source').addEventListener('change',event=>{
@@ -911,7 +966,10 @@ $('location-form').addEventListener('input',event=>{
       if(field.value==='pool'&&!entry.destinations.length)entry.destinations.push({type:'biome',target:'minecraft:plains'});
       renderLocation();
     }
-  } else if(field.id==='location-id')entry.path=field.value;
+  } else if(field.id==='location-id'){
+    remapGroupMembers(new Map([[state.namespace+':'+entry.path,state.namespace+':'+field.value]]));
+    entry.path=field.value;
+  }
   else if(field.hasAttribute('data-destination-field')) {
     const destination=entry.destinations[Number(field.dataset.destination)],key=field.dataset.destinationField;
     if(key==='intro') {
