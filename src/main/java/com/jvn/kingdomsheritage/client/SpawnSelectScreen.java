@@ -35,6 +35,8 @@ public final class SpawnSelectScreen extends Screen {
     private static final ResourceLocation TILE = texture("campaign_select_screen_card_tile");
     private static final ResourceLocation TILE_EXPANDED = texture("campaign_select_screen_card_tile_expanded");
     private static final ResourceLocation FALLBACK = texture("campaign_select_screen_card_fallback");
+    private static final ResourceLocation TOOLTIP_FRAME = texture("campaign_select_screen_card_tooltip");
+    private static final int TOOLTIP_INSET = 2;
     private static final String DEFAULT_GROUP_IMAGE = "kingdomsheritage:textures/gui/locations/default.png";
     private final JsonObject catalog;
     private final SelectionSettings settings;
@@ -1020,11 +1022,18 @@ public final class SpawnSelectScreen extends Screen {
             applyPose(graphics);
             graphics.setColor(1, 1, 1, layout.opacity);
             boolean borders = settings.cardBorders();
-            int inset = borders && !cover.equals(FALLBACK) ? 4 : 0;
+            boolean tooltipBorder = borders && settings.cardBorderStyle() == SelectionSettings.CardBorderStyle.TOOLTIP;
+            int inset = tooltipBorder ? TOOLTIP_INSET : borders && !cover.equals(FALLBACK) ? 4 : 0;
             blit(graphics, cover, inset, inset, CARD_WIDTH - 2 * inset, cardHeight - 2 * inset,
                     (CARD_HEIGHT - cardHeight) / 2, CARD_HEIGHT - 2 * inset);
             int frameWidth = Math.round(layout.width);
-            if (!borders) {
+            if (tooltipBorder) {
+                if (frameWidth > CARD_WIDTH) {
+                    graphics.fill(CARD_WIDTH - TOOLTIP_INSET, TOOLTIP_INSET, frameWidth - TOOLTIP_INSET,
+                            cardHeight - TOOLTIP_INSET, Math.round(230 * layout.opacity) << 24 | 0x101217);
+                }
+                drawTooltipFrame(graphics, frameWidth, cardHeight);
+            } else if (!borders) {
                 if (frameWidth > CARD_WIDTH) graphics.fill(CARD_WIDTH, 0, frameWidth, cardHeight, 0x99000000);
             } else if (frameWidth == CARD_WIDTH) blit(graphics, tiled ? TILE : CARD, 0, 0, CARD_WIDTH, cardHeight, 0, cardHeight);
             else {
@@ -1087,6 +1096,26 @@ public final class SpawnSelectScreen extends Screen {
             }
             graphics.pose().popPose();
         }
+    }
+
+    private static void drawTooltipFrame(GuiGraphics graphics, int width, int height) {
+        int inset = TOOLTIP_INSET;
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        for (int row = 0; row < 3; row++) {
+            int y = row == 2 ? height - inset : row * inset;
+            int v = row == 2 ? CARD_HEIGHT - inset : row * inset;
+            int targetHeight = row == 1 ? height - 2 * inset : inset;
+            int sourceHeight = row == 1 ? CARD_HEIGHT - 2 * inset : inset;
+            graphics.blit(TOOLTIP_FRAME, 0, y, inset, targetHeight, 0F, v, inset, sourceHeight, CARD_WIDTH, CARD_HEIGHT);
+            graphics.blit(TOOLTIP_FRAME, width - inset, y, inset, targetHeight, (float) (CARD_WIDTH - inset), v,
+                    inset, sourceHeight, CARD_WIDTH, CARD_HEIGHT);
+            if (row != 1) {
+                graphics.blit(TOOLTIP_FRAME, inset, y, width - 2 * inset, targetHeight, (float) inset, v,
+                        CARD_WIDTH - 2 * inset, sourceHeight, CARD_WIDTH, CARD_HEIGHT);
+            }
+        }
+        RenderSystem.disableBlend();
     }
 
     private static void blit(GuiGraphics graphics, ResourceLocation texture, int x, int y, int width, int height, int v, int textureHeight) {

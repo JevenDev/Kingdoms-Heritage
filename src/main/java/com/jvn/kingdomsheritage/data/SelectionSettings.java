@@ -9,9 +9,10 @@ import net.minecraft.util.GsonHelper;
 
 public record SelectionSettings(int guiScale, KitPreview kitPreview, boolean cardBorders, ResourceLocation introScene,
                                 CardLayout cardLayout, int cardsPerPage, boolean spawnGroupsEnabled,
-                                CardLayout groupCardLayout, List<SpawnGroup> spawnGroups) {
+                                CardLayout groupCardLayout, List<SpawnGroup> spawnGroups, CardBorderStyle cardBorderStyle) {
     public enum KitPreview { INVENTORY, MODEL }
     public enum CardLayout { ROW, TILES }
+    public enum CardBorderStyle { CLASSIC, TOOLTIP }
 
     public static final int MAX_GUI_SCALE = 4;
     public static final int DEFAULT_CARDS_PER_PAGE = 10;
@@ -36,6 +37,13 @@ public record SelectionSettings(int guiScale, KitPreview kitPreview, boolean car
         this(guiScale, kitPreview, cardBorders, introScene, cardLayout, cardsPerPage, false, CardLayout.ROW, List.of());
     }
 
+    public SelectionSettings(int guiScale, KitPreview kitPreview, boolean cardBorders, ResourceLocation introScene,
+                             CardLayout cardLayout, int cardsPerPage, boolean spawnGroupsEnabled,
+                             CardLayout groupCardLayout, List<SpawnGroup> spawnGroups) {
+        this(guiScale, kitPreview, cardBorders, introScene, cardLayout, cardsPerPage, spawnGroupsEnabled,
+                groupCardLayout, spawnGroups, CardBorderStyle.CLASSIC);
+    }
+
     public SelectionSettings {
         spawnGroups = List.copyOf(spawnGroups);
         if (spawnGroups.size() > 50) throw new IllegalArgumentException("Heritage supports up to 50 spawn groups");
@@ -57,7 +65,8 @@ public record SelectionSettings(int guiScale, KitPreview kitPreview, boolean car
                 DefinitionJson.optionalId(json, "intro_scene"), layout,
                 DefinitionJson.integer(json, "cards_per_page", defaultCardsPerPage(layout)),
                 DefinitionJson.flag(json, "spawn_groups_enabled", false), parseCardLayout(json, "group_card_layout"),
-                groups.asList().stream().map(value -> SpawnGroup.parse(GsonHelper.convertToJsonObject(value, "spawn group"))).toList());
+                groups.asList().stream().map(value -> SpawnGroup.parse(GsonHelper.convertToJsonObject(value, "spawn group"))).toList(),
+                parseCardBorderStyle(json));
     }
 
     public static int defaultCardsPerPage(CardLayout layout) {
@@ -72,6 +81,16 @@ public record SelectionSettings(int guiScale, KitPreview kitPreview, boolean car
             if (value.getAsString().equals("tiles")) return CardLayout.TILES;
         }
         throw new IllegalArgumentException(field + " must be row or tiles");
+    }
+
+    private static CardBorderStyle parseCardBorderStyle(JsonObject json) {
+        if (!json.has("card_border_style")) return CardBorderStyle.CLASSIC;
+        var value = json.get("card_border_style");
+        if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()) {
+            if (value.getAsString().equals("classic")) return CardBorderStyle.CLASSIC;
+            if (value.getAsString().equals("tooltip")) return CardBorderStyle.TOOLTIP;
+        }
+        throw new IllegalArgumentException("card_border_style must be classic or tooltip");
     }
 
     public static KitPreview parseKitPreview(JsonObject json) {
