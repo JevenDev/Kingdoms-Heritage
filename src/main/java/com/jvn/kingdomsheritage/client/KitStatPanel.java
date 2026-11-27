@@ -5,6 +5,7 @@ import com.jvn.kingdomsheritage.data.KitStats;
 import com.mojang.datafixers.util.Either;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphics;
@@ -13,9 +14,11 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ItemAttributeModifiers;
 import net.neoforged.neoforge.client.event.RegisterClientTooltipComponentFactoriesEvent;
 
 final class KitStatPanel {
@@ -38,7 +41,11 @@ final class KitStatPanel {
     }
 
     private static boolean hasInfo(KitStats.Preview stats) {
-        return stats.bonuses().attributes().stream().anyMatch(KitStatPanel::showInInfo);
+        return !visibleEffects(stats).isEmpty() || stats.bonuses().attributes().stream().anyMatch(KitStatPanel::showInInfo);
+    }
+
+    private static List<KitStats.StartingEffect> visibleEffects(KitStats.Preview stats) {
+        return stats.bonuses().showStartingEffects() ? stats.bonuses().startingEffects() : List.of();
     }
 
     static int width(Font font, KitStats.Preview stats) {
@@ -61,6 +68,21 @@ final class KitStatPanel {
             graphics.blitSprite(icon("info"), x, y, STAT_SIZE, STAT_SIZE);
             if (inside(mouseX, mouseY, x, y, STAT_SIZE, STAT_SIZE)) {
                 var lines = new ArrayList<Component>();
+                var effects = visibleEffects(stats);
+                if (!effects.isEmpty()) {
+                    lines.add(Component.translatable(TEXT + "starting_effects").withStyle(ChatFormatting.GOLD));
+                    for (var effect : effects) {
+                        var name = BuiltInRegistries.MOB_EFFECT.getHolder(effect.effect())
+                                .map(type -> type.value().getDisplayName()).orElseGet(() -> Component.literal(effect.effect().toString()));
+                        int level = effect.amplifier() + 1;
+                        var potency = Component.translatableWithFallback("enchantment.level." + level, Integer.toString(level));
+                        var duration = effect.duration() == MobEffectInstance.INFINITE_DURATION
+                                ? Component.literal("∞")
+                                : Component.translatable(TEXT + "starting_effect_seconds",
+                                        ItemAttributeModifiers.ATTRIBUTE_MODIFIER_FORMAT.format(effect.duration() / 20.0));
+                        lines.add(Component.translatable(TEXT + "starting_effect", name, potency, duration));
+                    }
+                }
                 for (var bonus : stats.bonuses().attributes()) {
                     if (!showInInfo(bonus)) continue;
                     var key = BuiltInRegistries.ATTRIBUTE.getHolder(bonus.attribute())
@@ -127,7 +149,7 @@ final class KitStatPanel {
     private static String number(double value) {
         if (!Double.isFinite(value)) return Double.toString(value);
         if (Math.abs(value) >= 1_000_000) return String.format(java.util.Locale.ROOT, "%.2g", value);
-        return net.minecraft.world.item.component.ItemAttributeModifiers.ATTRIBUTE_MODIFIER_FORMAT.format(value);
+        return ItemAttributeModifiers.ATTRIBUTE_MODIFIER_FORMAT.format(value);
     }
 
     private enum Stat {

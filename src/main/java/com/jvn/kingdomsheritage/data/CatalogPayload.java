@@ -62,6 +62,7 @@ public final class CatalogPayload {
             choice.add("items", items);
             if (kit.shop() != null) choice.add("shop", kit.shop().json());
             kit.stats().write(choice);
+            if (!kit.stats().showStartingEffects()) choice.remove("starting_effects");
             kits.add(choice);
         }
         json.add("kits", kits);

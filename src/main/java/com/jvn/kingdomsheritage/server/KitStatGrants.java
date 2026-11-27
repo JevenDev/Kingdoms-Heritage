@@ -5,8 +5,12 @@ import com.jvn.kingdomsheritage.compat.NumismaticCompat;
 import com.jvn.kingdomsheritage.data.HeritageException;
 import com.jvn.kingdomsheritage.data.KitStats;
 import java.util.function.Consumer;
+import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
@@ -14,6 +18,7 @@ final class KitStatGrants {
     private KitStatGrants() {}
 
     static void validate(ServerPlayer player, KitStats stats) {
+        for (var effect : stats.startingEffects()) effectType(effect);
         if (stats.changesMana()) {
             IronsSpellsCompat.requireMana();
             if (player != null && KitStats.attribute(player, KitStats.MAX_MANA) == null) {
@@ -37,6 +42,11 @@ final class KitStatGrants {
             NumismaticCompat.requirePurse();
             if (player != null) deposit(NumismaticCompat.balance(player), stats.purse());
         }
+    }
+
+    private static Holder<MobEffect> effectType(KitStats.StartingEffect effect) {
+        return BuiltInRegistries.MOB_EFFECT.getHolder(effect.effect()).orElseThrow(() ->
+                new HeritageException("kit_effect", "Unknown starting effect: %s", effect.effect()));
     }
 
     private static long deposit(long balance, long amount) {
@@ -91,6 +101,26 @@ final class KitStatGrants {
             long next = deposit(balance, stats.purse());
             rollback.accept(() -> NumismaticCompat.setBalance(player, balance));
             NumismaticCompat.setBalance(player, next);
+        }
+        if (!stats.startingEffects().isEmpty()) applyEffects(player, stats, rollback);
+    }
+
+    private static void applyEffects(ServerPlayer player, KitStats stats, Consumer<Runnable> rollback) {
+        float health = player.getHealth();
+        float absorption = player.getAbsorptionAmount();
+        rollback.accept(() -> {
+            player.setHealth(health);
+            player.setAbsorptionAmount(absorption);
+        });
+        for (var effect : stats.startingEffects()) {
+            var type = effectType(effect);
+            var previous = player.getEffect(type);
+            var backup = previous == null ? null : MobEffectInstance.CODEC.parse(NbtOps.INSTANCE, previous.save()).getOrThrow();
+            rollback.accept(() -> {
+                if (backup == null) player.removeEffect(type);
+                else player.forceAddEffect(backup, null);
+            });
+            player.addEffect(new MobEffectInstance(type, effect.duration(), effect.amplifier()));
         }
     }
 

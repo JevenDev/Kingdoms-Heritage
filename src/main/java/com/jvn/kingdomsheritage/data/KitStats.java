@@ -12,6 +12,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.GsonHelper;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -19,10 +20,12 @@ import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 
-public record KitStats(List<Bonus> attributes, Float startingHealth, Integer startingHunger, long purse, Mana mana) {
+public record KitStats(List<Bonus> attributes, Float startingHealth, Integer startingHunger, long purse, Mana mana,
+                       List<StartingEffect> startingEffects, boolean showStartingEffects) {
     public static final KitStats EMPTY = new KitStats(List.of(), null, null, 0, null);
     public static final ResourceLocation MODIFIER_ID = ResourceLocation.fromNamespaceAndPath("kingdomsheritage", "starting_kit");
     public static final ResourceLocation MAX_MANA = ResourceLocation.fromNamespaceAndPath("irons_spellbooks", "max_mana");
+    private static final int MAX_EFFECT_DURATION = 20_000_000;
     private static final String MANA = "irons_spellbooks:mana";
     private static final String PURSE = "numismaticoverhaul:purse";
     private static final List<EquipmentSlot> PLAYER_SLOTS = List.of(EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND,
@@ -31,6 +34,16 @@ public record KitStats(List<Bonus> attributes, Float startingHealth, Integer sta
     public KitStats(List<Bonus> attributes, Float startingHealth, Integer startingHunger, long purse) {
         this(attributes, startingHealth, startingHunger, purse, null);
     }
+
+    public KitStats(List<Bonus> attributes, Float startingHealth, Integer startingHunger, long purse, Mana mana) {
+        this(attributes, startingHealth, startingHunger, purse, mana, List.of(), true);
+    }
+
+    public KitStats {
+        startingEffects = List.copyOf(startingEffects);
+    }
+
+    public record StartingEffect(ResourceLocation effect, int duration, int amplifier) {}
 
     public record Bonus(ResourceLocation attribute, double amount, AttributeModifier.Operation operation) {
         public AttributeModifier modifier() {
@@ -93,7 +106,32 @@ public record KitStats(List<Bonus> attributes, Float startingHealth, Integer sta
         if (mana != null && mana.capacity() != null && seen.contains(MAX_MANA)) {
             throw new IllegalArgumentException("Use either a mana capacity or a max_mana attribute bonus, not both");
         }
-        return new KitStats(List.copyOf(attributes), health, hunger, purse, mana);
+        return new KitStats(List.copyOf(attributes), health, hunger, purse, mana, parseEffects(json),
+                DefinitionJson.flag(json, "show_starting_effects", true));
+    }
+
+    private static List<StartingEffect> parseEffects(JsonObject json) {
+        if (!json.has("starting_effects")) return List.of();
+        var entries = GsonHelper.getAsJsonArray(json, "starting_effects");
+        if (entries.size() > 32) throw new IllegalArgumentException("A kit may contain at most 32 starting effects");
+        var effects = new ArrayList<StartingEffect>();
+        var seen = new HashSet<ResourceLocation>();
+        for (var element : entries) {
+            var entry = GsonHelper.convertToJsonObject(element, "starting effect");
+            var id = DefinitionJson.optionalId(entry, "effect");
+            if (id == null) throw new IllegalArgumentException("Starting effects require an effect ID");
+            if (!seen.add(id)) throw new IllegalArgumentException("Duplicate starting effect: " + id);
+            int duration = DefinitionJson.integer(entry, "duration");
+            if (duration != MobEffectInstance.INFINITE_DURATION && (duration < 1 || duration > MAX_EFFECT_DURATION)) {
+                throw new IllegalArgumentException("Starting effect duration must be 1 to 20000000 ticks or -1 for infinite: " + id);
+            }
+            int amplifier = DefinitionJson.integer(entry, "amplifier", 0);
+            if (amplifier < 0 || amplifier > MobEffectInstance.MAX_AMPLIFIER) {
+                throw new IllegalArgumentException("Starting effect amplifier must be from 0 to 255: " + id);
+            }
+            effects.add(new StartingEffect(id, duration, amplifier));
+        }
+        return effects;
     }
 
     private static Mana parseMana(JsonElement value) {
@@ -167,6 +205,18 @@ public record KitStats(List<Bonus> attributes, Float startingHealth, Integer sta
             }
             json.add("attributes", entries);
         }
+        if (!startingEffects.isEmpty()) {
+            var entries = new JsonArray();
+            for (var effect : startingEffects) {
+                var entry = new JsonObject();
+                entry.addProperty("effect", effect.effect().toString());
+                entry.addProperty("duration", effect.duration());
+                entry.addProperty("amplifier", effect.amplifier());
+                entries.add(entry);
+            }
+            json.add("starting_effects", entries);
+        }
+        if (!showStartingEffects) json.addProperty("show_starting_effects", false);
         if (startingHealth != null) json.addProperty("starting_health", startingHealth);
         if (startingHunger != null) json.addProperty("starting_hunger", startingHunger);
         if (purse != 0 || mana != null) {
