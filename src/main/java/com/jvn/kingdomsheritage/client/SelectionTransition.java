@@ -1,7 +1,6 @@
 package com.jvn.kingdomsheritage.client;
 
 import com.google.gson.JsonObject;
-import java.util.function.BooleanSupplier;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -23,6 +22,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.FormattedCharSink;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.ChunkPos;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.ICancellableEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
@@ -32,6 +32,7 @@ import org.lwjgl.glfw.GLFW;
 final class SelectionTransition {
     private static final int DURATION_MILLIS = 300;
     private static final int ARRIVAL_TIMEOUT_MILLIS = 15000;
+    private static final int INTRO_TIMEOUT_MILLIS = 30000;
     private enum Phase { IDLE, JOINING, FADING_OUT, WAITING, ARRIVING, REVEALING }
     enum ArrivalAction { WAIT, START_INTRO, REVEAL, TIMEOUT }
     private static Phase phase = Phase.IDLE;
@@ -95,14 +96,28 @@ final class SelectionTransition {
     }
 
     static boolean terrainReady() {
+        return terrainReady(Util.getMillis() - started, SpawnIntroOverlay.active());
+    }
+
+    private static boolean terrainReady(long elapsed, boolean introActive) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || minecraft.player == null) return false;
         BlockPos position = minecraft.player.blockPosition();
         if (dimension != null && (!minecraft.level.dimension().location().equals(dimension)
                 || !position.closerThan(destination, 4))) return false;
+        if (introActive && (minecraft.isPaused() || minecraft.screen instanceof ReceivingLevelScreen)) return false;
+        // check the cache because ClientLevel.hasChunk always returns true
+        var chunks = minecraft.level.getChunkSource();
+        var center = minecraft.player.chunkPosition();
+        if (introActive && elapsed >= ARRIVAL_TIMEOUT_MILLIS) {
+            if (!chunks.hasChunk(center.x, center.z)) return false;
+            var target = destination == null ? center : new ChunkPos(destination);
+            if (!target.equals(center) && !chunks.hasChunk(target.x, target.z)) return false;
+            return elapsed >= INTRO_TIMEOUT_MILLIS || minecraft.levelRenderer.isSectionCompiled(position);
+        }
         for (int x = -1; x <= 1; x++) {
             for (int z = -1; z <= 1; z++) {
-                if (!minecraft.level.hasChunkAt(position.offset(x * 16, 0, z * 16))) return false;
+                if (!chunks.hasChunk(center.x + x, center.z + z)) return false;
             }
         }
         return minecraft.levelRenderer.isSectionCompiled(position)
@@ -129,7 +144,9 @@ final class SelectionTransition {
             return;
         }
         if (phase == Phase.ARRIVING) {
-            switch (arrivalAction(Util.getMillis() - started, SelectionTransition::terrainReady, SpawnIntroOverlay.active())) {
+            long elapsed = Util.getMillis() - started;
+            boolean introActive = SpawnIntroOverlay.active();
+            switch (arrivalAction(elapsed, terrainReady(elapsed, introActive), introActive)) {
                 case TIMEOUT -> {
                     SpawnIntroOverlay.cancelArrival();
                     endArrival();
@@ -153,10 +170,10 @@ final class SelectionTransition {
         }
     }
 
-    static ArrivalAction arrivalAction(long elapsed, BooleanSupplier terrainReady, boolean introActive) {
-        if (elapsed >= ARRIVAL_TIMEOUT_MILLIS) return ArrivalAction.TIMEOUT;
-        if (!terrainReady.getAsBoolean()) return ArrivalAction.WAIT;
-        return introActive ? ArrivalAction.START_INTRO : ArrivalAction.REVEAL;
+    static ArrivalAction arrivalAction(long elapsed, boolean terrainReady, boolean introActive) {
+        if (terrainReady) return introActive ? ArrivalAction.START_INTRO : ArrivalAction.REVEAL;
+        int timeout = introActive ? INTRO_TIMEOUT_MILLIS : ARRIVAL_TIMEOUT_MILLIS;
+        return elapsed >= timeout ? ArrivalAction.TIMEOUT : ArrivalAction.WAIT;
     }
 
     static void endArrival() {
