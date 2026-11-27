@@ -32,6 +32,40 @@
       "maximum": 2147483647,
       "description": "Maximum number of starting locations shown on each page. Defaults to 8 for tiles and 10 for a row."
     },
+    "spawn_groups_enabled": {
+      "type": "boolean",
+      "default": false,
+      "description": "Show the group selection screen when at least one group has visible locations."
+    },
+    "group_card_layout": {
+      "type": "string",
+      "enum": ["row", "tiles"],
+      "default": "row",
+      "description": "Layout on the group selection screen, independent of the location layout."
+    },
+    "spawn_groups": {
+      "type": "array",
+      "maxItems": 50,
+      "description": "Groups in first-screen order. A location can belong to one group. Missing and disabled locations are skipped.",
+      "items": {
+        "type": "object",
+        "anyOf": [
+          { "required": ["title"] },
+          { "required": ["title_key"], "properties": { "title_key": { "minLength": 1 } } }
+        ],
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "title_key": { "type": "string", "maxLength": 256 },
+          "image": { "type": "string", "pattern": "^(?:[a-z0-9_.-]+:)?[a-z0-9/._-]+$" },
+          "locations": {
+            "type": "array",
+            "maxItems": 128,
+            "uniqueItems": true,
+            "items": { "type": "string", "pattern": "^(?:[a-z0-9_.-]+:)?[a-z0-9/._-]+$" }
+          }
+        }
+      }
+    },
     "kit_preview": {
       "type": "string",
       "enum": ["inventory", "model"],
