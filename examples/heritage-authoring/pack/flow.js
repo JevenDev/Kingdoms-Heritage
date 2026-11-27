@@ -3,6 +3,8 @@
 const K=typeof module==='undefined'?HeritageKit:(require('../kit/catalog.js'),require('../kit/engine.js'));
 const Scenes=typeof module!=='undefined'?require('../editor/scenes.js'):HeritageScenes;
 const compareText=(a,b)=>a<b?-1:a>b?1:0;
+const pageSize=10;
+const defaultCardsPerPage=layout=>layout==='tiles'?8:pageSize;
 const compare=(a,b)=>{
   const [an,ap]=a.id.split(':'),[bn,bp]=b.id.split(':');
   return (a.order??0)-(b.order??0)||compareText(ap,bp)||compareText(an,bn);
@@ -20,7 +22,8 @@ function catalog(output,bundled) {
   }
   const settings=output.files.find(file=>file.path==='data/kingdomsheritage/heritage/selection.json');
   const selection=settings?(settings.document??JSON.parse(settings.content)):bundled.selection;
-  const result={...Object.fromEntries(Object.entries(entries).map(([kind,values])=>[kind,[...values.values()].sort(compare)])),introScene:selection?.intro_scene,guiScale:selection?.gui_scale??0,cardBorders:selection?.card_borders!==false,kitPreview:selection?.kit_preview??'inventory'};
+  const cardLayout=selection?.card_layout==='tiles'?'tiles':'row',count=selection?.cards_per_page;
+  const result={...Object.fromEntries(Object.entries(entries).map(([kind,values])=>[kind,[...values.values()].sort(compare)])),introScene:selection?.intro_scene,guiScale:selection?.gui_scale??0,cardBorders:selection?.card_borders!==false,cardLayout,cardsPerPage:Number.isInteger(count)&&count>=1&&count<=2147483647?count:defaultCardsPerPage(cardLayout),kitPreview:selection?.kit_preview??'inventory'};
   for(const spawn of result.spawns){const selectors=spawn.kits;spawn.kits=result.kits.filter(kit=>!selectors?.length||selectors.some(selector=>selector.startsWith('#')?(kit.tags??[]).some(tag=>K.normalize(tag)===K.normalize(selector.slice(1))):K.normalize(selector)===kit.id)).map(kit=>kit.id);}
   return result;
 }
@@ -74,12 +77,11 @@ function revealed(segments,elapsed) {
   }
   return count;
 }
-const pageSize=10;
-function browseLocation(count,index,offset,byPage=false){
+function browseLocation(count,index,offset,byPage=false,size=pageSize){
   const last=count-1;
   if(byPage){
-    const page=Math.floor(index/pageSize),next=Math.max(0,Math.min(Math.floor(last/pageSize),page+offset));
-    index=next*pageSize+index%pageSize;
+    const page=Math.floor(index/size),next=Math.max(0,Math.min(Math.floor(last/size),page+offset));
+    index=next*size+index%size;
   }else index+=offset;
   return Math.max(0,Math.min(last,index));
 }
@@ -318,7 +320,7 @@ class Session {
     if(this.phase==='review')this.phase=this.kit.shop?'kit-shop':this.allowed().length===1?'location-confirm':'kit';
   }
 }
-const api={pageSize,defaultShopColumns,maxShopColumns,shopRows,shopOfferIndices,shopLayout,shopPanelWidth,drawShopPanel,browseLocation,companionNames,compare,catalog,label,place,destination,arrival,locations,context,narration,revealed,Session};
+const api={pageSize,defaultCardsPerPage,defaultShopColumns,maxShopColumns,shopRows,shopOfferIndices,shopLayout,shopPanelWidth,drawShopPanel,browseLocation,companionNames,compare,catalog,label,place,destination,arrival,locations,context,narration,revealed,Session};
 if(typeof module!=='undefined')module.exports=api;
 else globalThis.HeritageFlow=api;
 })();

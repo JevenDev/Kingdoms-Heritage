@@ -147,7 +147,7 @@ async function loadArt(){
   if(artLoading)return artLoading;
   artLoading=(async()=>{
     bundled=await loadDefaults();
-    await Promise.all(['card','card_expanded','card_fallback','default','random','plains','village','disconnect','disconnect_highlighted','select','select_highlighted','unselect','unselect_highlighted','button','button_highlighted','button_disabled','tab_button','tab_button_selected','empty_slot','send_request','shop','tab_top_selected_1','tab_top_selected_2','tab_top_unselected_1','experience_bar_background','experience_bar_progress'].map(async name=>{
+    await Promise.all(['card','card_expanded','card_tile','card_tile_expanded','card_fallback','default','random','plains','village','disconnect','disconnect_highlighted','select','select_highlighted','unselect','unselect_highlighted','button','button_highlighted','button_disabled','tab_button','tab_button_selected','empty_slot','send_request','shop','tab_top_selected_1','tab_top_selected_2','tab_top_unselected_1','experience_bar_background','experience_bar_progress'].map(async name=>{
       const image=new Image();image.src=name.startsWith('button')?new URL('../../kit/assets/widget/'+name+'.png',base):new URL((name==='shop'?'../../kit/assets/shop.png?v=2':name+'.png'),base);await image.decode();images.set(name,image);
     }));
     const bar=images.get('experience_bar_progress'),red=document.createElement('canvas');
@@ -192,24 +192,32 @@ function cover(spawn,uploaded=true){
 function cardTitle(spawn,painter=renderer){return HeritageCardText.title(literal(label(spawn,'title')),painter.advance,P.wrap);}
 function cardFit(spawn,painter=renderer){const title=cardTitle(spawn,painter),subtitle=HeritageCardText.subtitle(literal(label(spawn,'subtitle')),painter.advance);return {titleLines:title.totalLines,titleClipped:title.clipped,subtitleClipped:subtitle.clipped,subtitleVisible:subtitle.text};}
 
+function cardTransform(x,y,scale,height,tilt=0){
+  ctx.translate(x,y);ctx.scale(scale,scale);ctx.translate(64,height/2);ctx.rotate(tilt*Math.PI/180);ctx.translate(-64,-height/2);
+}
 function drawCard(spawn,x,y,scale,details=false,alpha=1,picture=cover(spawn),borders=true){
-  ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);ctx.translate(64,96);ctx.rotate((details.tilt??0)*Math.PI/180);ctx.translate(-64,-96);ctx.globalAlpha=alpha;
-  const fallback=!borders||picture===images.get('card_fallback');
-  ctx.drawImage(picture,fallback?0:4,fallback?0:4,fallback?128:120,fallback?192:184);
+  const height=details.height??192,tiled=height===128,inset=borders&&picture!==images.get('card_fallback')?4:0;
+  ctx.save();cardTransform(x,y,scale,height,details.tilt);ctx.globalAlpha=alpha;
+  const trim=(192-height)/2/(192-2*inset)*picture.height;
+  ctx.drawImage(picture,0,trim,picture.width,picture.height-2*trim,inset,inset,128-2*inset,height-2*inset);
   const frameWidth=Math.round(details.width??128);
-  if(!borders){if(frameWidth>128)rect(128,0,frameWidth-128,192,'rgba(0,0,0,.6)');}
-  else if(frameWidth===128)ctx.drawImage(images.get('card'),0,0);else{const image=images.get('card_expanded');ctx.drawImage(image,0,0,frameWidth-3,192,0,0,frameWidth-3,192);ctx.drawImage(image,371,0,3,192,frameWidth-3,0,3,192);}
+  if(!borders){if(frameWidth>128)rect(128,0,frameWidth-128,height,'rgba(0,0,0,.6)');}
+  else if(frameWidth===128)ctx.drawImage(images.get(tiled?'card_tile':'card'),0,0);else{
+    const image=images.get(tiled?'card_tile_expanded':'card_expanded');
+    ctx.drawImage(image,0,0,frameWidth-3,height,0,0,frameWidth-3,height);
+    ctx.drawImage(image,371,0,3,height,frameWidth-3,0,3,height);
+  }
   const selectionAlpha=Math.round((details.selection??0)*alpha*255),hoverAlpha=Math.round((details.hover??0)*(1-(details.selection??0))*alpha*255);
-  for(const [opacity,color] of [[selectionAlpha,'#f2cd83'],[hoverAlpha,'#eeeeee']])if(opacity>0){ctx.globalAlpha=opacity/255;ctx.fillStyle=color;ctx.fillRect(2,2,124,1);ctx.fillRect(2,189,124,1);ctx.fillRect(2,3,1,186);ctx.fillRect(125,3,1,186);}ctx.globalAlpha=alpha;
-  const outline=spawn.outline!==false,title=cardTitle(spawn);renderer.block({x:7,y:title.y,scale:title.scale,column:0,lines:title.lines,lineHeight:9},Infinity,Math.round(alpha*255),Math.floor(clock()/50),outline,!outline);
+  for(const [opacity,color] of [[selectionAlpha,'#f2cd83'],[hoverAlpha,'#eeeeee']])if(opacity>0){ctx.globalAlpha=opacity/255;ctx.fillStyle=color;ctx.fillRect(2,2,124,1);ctx.fillRect(2,height-3,124,1);ctx.fillRect(2,3,1,height-6);ctx.fillRect(125,3,1,height-6);}ctx.globalAlpha=alpha;
+  const outline=spawn.outline!==false,title=cardTitle(spawn);renderer.block({x:7,y:title.y+height-192,scale:title.scale,column:0,lines:title.lines,lineHeight:9},Infinity,Math.round(alpha*255),Math.floor(clock()/50),outline,!outline);
   const subtitle=HeritageCardText.subtitle(literal(label(spawn,'subtitle')),renderer.advance).text;
-  text(subtitle,7,177,{color:0xdddddd,alpha:Math.round(alpha*255),outline,shadow:!outline});
+  text(subtitle,7,height-15,{color:0xdddddd,alpha:Math.round(alpha*255),outline,shadow:!outline});
   if(Math.round((details.details??0)*alpha*255)>=4&&frameWidth>140){
-    ctx.save();const transform=ctx.getTransform();ctx.setTransform(ctx.canvas.width/viewport.guiWidth,0,0,ctx.canvas.height/viewport.guiHeight,0,0);const left=Math.round(x+132*scale),top=Math.round(y)+Math.round(9*scale),right=Math.round(x+Math.min(366,frameWidth-8)*scale),bottom=Math.round(y)+Math.round(183*scale);ctx.beginPath();ctx.rect(left,top,right-left,bottom-top);ctx.clip();ctx.setTransform(transform);ctx.globalAlpha=(details.details??0)*alpha;
-    const description=literal(label(spawn,'description')),height=P.wrap(description,230,renderer.advance).length*9;scroll=Math.min(scroll,Math.max(0,height-170));
+    ctx.save();const transform=ctx.getTransform();ctx.setTransform(ctx.canvas.width/viewport.guiWidth,0,0,ctx.canvas.height/viewport.guiHeight,0,0);const left=Math.round(x+132*scale),top=Math.round(y)+Math.round(9*scale),right=Math.round(x+Math.min(366,frameWidth-8)*scale),bottom=Math.round(y)+Math.round((height-9)*scale);ctx.beginPath();ctx.rect(left,top,right-left,bottom-top);ctx.clip();ctx.setTransform(transform);ctx.globalAlpha=(details.details??0)*alpha;
+    const description=literal(label(spawn,'description')),textHeight=P.wrap(description,230,renderer.advance).length*9;scroll=Math.min(scroll,Math.max(0,textHeight-(height-22)));
     text(description,134,10-Math.trunc(scroll),{limit:230,alpha:Math.round((details.details??0)*alpha*255),outline,shadow:!outline});ctx.restore();
   }
-  if(details.unavailable)rect(0,0,frameWidth,192,'rgba(0,0,0,.59)');
+  if(details.unavailable)rect(0,0,frameWidth,height,'rgba(0,0,0,.59)');
   const limit=Number(spawn.max_uses);
   if(Number.isInteger(limit)&&limit>0&&!spawn.fallback_only){
     const remaining=details.remaining??limit;
@@ -219,7 +227,7 @@ function drawCard(spawn,x,y,scale,details=false,alpha=1,picture=cover(spawn),bor
   ctx.restore();ctx.globalAlpha=1;
 }
 const cardPreviews=new WeakMap();
-async function cardPreview(target,spawn,pictureData,borders=true){
+async function cardPreview(target,spawn,pictureData,borders=true,tiled=false){
   let preview=cardPreviews.get(target);
   if(!preview){const context=target.getContext('2d');if(!context)throw new Error('Card preview is unavailable in this browser.');preview={context,renderer:new HeritageCanvas(context)};cardPreviews.set(target,preview);}
   const request={};preview.request=request;
@@ -232,15 +240,20 @@ async function cardPreview(target,spawn,pictureData,borders=true){
   if(preview.request!==request)return;
   const previousContext=ctx,previousRenderer=renderer;
   try{
-    ctx=preview.context;renderer=preview.renderer;target.width=256;target.height=384;ctx.imageSmoothingEnabled=false;ctx.scale(2,2);
-    drawCard(spawn,0,0,1,false,1,picture,borders);
+    ctx=preview.context;renderer=preview.renderer;target.width=256;target.height=tiled?256:384;ctx.imageSmoothingEnabled=false;ctx.scale(2,2);
+    drawCard(spawn,0,0,1,{height:tiled?128:192},1,picture,borders);
   }finally{ctx=previousContext;renderer=previousRenderer;}
   return {fallback:picture===images.get('card_fallback')};
 }
 async function monitorPreview(target,{selectKit}={}){
   const context=target.getContext('2d');if(!context)throw new Error('The player view needs Canvas support.');
   const painter=new HeritageCanvas(context);await Promise.all([load(),painter.load()]);
-  let layout,signature='',pointer={x:-1000,y:-1000},inventory,inventorySource,kitSignature='',shownSpawns=[],shownPictures={},drag=null,reorderMotion=null,settling=false,slotSignature='',shownPage=0;const stats=new HeritageInventory.StatPanel(target.parentElement);const uploaded=new Map();let kitCarousel,kitListSignature='',kitCards=[],equipmentState={};const modelFrames=new Map();
+  let layout,signature='',pointer={x:-1000,y:-1000},inventory,inventorySource,kitSignature='',shownSpawns=[],shownPictures={},drag=null,reorderMotion=null,settling=false,slotSignature='',shownStart=0;const stats=new HeritageInventory.StatPanel(target.parentElement);const uploaded=new Map();let kitCarousel,kitListSignature='',kitCards=[],equipmentState={};const modelFrames=new Map();
+  const axes=['x','y'];
+  const seedReorder=positions=>{
+    reorderMotion??=axes.map(()=>new HeritagePresentation.Reorder(reduceMotion.matches?0:180));
+    reorderMotion.forEach((motion,index)=>motion.seed(new Map(positions.map(([id,pose])=>[id,pose[axes[index]]]))));
+  };
   const point=event=>{const box=target.getBoundingClientRect(),view=P.guiViewport(target.width,target.height,target.dataset.guiScale?Number(target.dataset.guiScale):3);return {x:(event.clientX-box.left)*view.guiWidth/box.width,y:(event.clientY-box.top)*view.guiHeight/box.height};};
   const move=event=>{pointer=point(event);},leave=event=>{if(event?.relatedTarget?.closest?.('.card-text-editor')?.parentElement===target.parentElement)return;pointer={x:-1000,y:-1000};};
   const outside=event=>{if(event.target!==target&&event.target.closest?.('.card-text-editor')?.parentElement!==target.parentElement)leave();};
@@ -260,28 +273,35 @@ async function monitorPreview(target,{selectKit}={}){
     at(event){const p=point(event);return layout?.at(p.x,p.y,clock())?.id;},
     beginDrag(id,event){
       const card=layout?.cards.find(card=>card.id===id),spawn=shownSpawns.find(spawn=>spawn.id===id);if(!card||!spawn)return false;
-      reorderMotion??=new HeritagePresentation.Reorder(matchMedia('(prefers-reduced-motion: reduce)').matches?0:180);reorderMotion.seed(layout.cards.map(card=>[card.id,card.pose().x]));
-      const pose=card.pose(),p=point(event);drag={id,spawn,picture:uploaded.get(shownPictures[id])??cover(spawn),scale:pose.scale,offsetX:P.clamp((p.x-pose.x)/pose.scale,0,128),offsetY:P.clamp((p.y-pose.y)/pose.scale,0,192),point:p};return true;
+      seedReorder(layout.cards.map(card=>[card.id,card.pose()]));
+      const pose=card.pose(),p=point(event);drag={id,spawn,picture:uploaded.get(shownPictures[id])??cover(spawn),scale:pose.scale,height:pose.height,offsetX:P.clamp((p.x-pose.x)/pose.scale,0,128),offsetY:P.clamp((p.y-pose.y)/pose.scale,0,pose.height),point:p};return true;
     },
     moveDrag(event){if(drag)drag.point=point(event);},
     previewOrder(ids){
       if(!drag)return null;drag.order=ids?Array.from(ids):null;if(!ids||!layout.cards.length)return null;
-      const index=Math.max(0,Math.min(layout.cards.length-1,ids.indexOf(drag.id)-shownPage*10)),slot=layout.cards[index].target,view=P.guiViewport(target.width,target.height,Number(target.dataset.guiScale)),box=target.getBoundingClientRect();
-      return {x:slot.x/view.guiWidth*box.width,y:slot.y/view.guiHeight*box.height,height:192*slot.scale/view.guiHeight*box.height};
+      const index=Math.max(0,Math.min(layout.cards.length-1,ids.indexOf(drag.id)-shownStart)),slot=layout.cards[index].target,view=P.guiViewport(target.width,target.height,Number(target.dataset.guiScale)),box=target.getBoundingClientRect();
+      return {x:slot.x/view.guiWidth*box.width,y:slot.y/view.guiHeight*box.height,height:layout.cardHeight*slot.scale/view.guiHeight*box.height};
     },
     endDrag(){if(drag)settling=true;drag=null;},
     hit(event){
-      const p=point(event),card=layout?.at(p.x,p.y,clock());if(!card)return null;const pose=card.pose(),dx=(p.x-pose.x)/pose.scale-64,dy=(p.y-pose.y)/pose.scale-96,angle=-pose.tilt*Math.PI/180,x=64+dx*Math.cos(angle)-dy*Math.sin(angle),y=96+dx*Math.sin(angle)+dy*Math.cos(angle),spawn=shownSpawns.find(spawn=>spawn.id===card.id),title=cardTitle(spawn,painter);
-      return {id:card.id,part:x>=132&&pose.width>140?'description':y>=175?'subtitle':y>=title.y-3?'title':'image'};
+      const p=point(event),card=layout?.at(p.x,p.y,clock());if(!card)return null;const pose=card.pose(),centerY=pose.height/2,dx=(p.x-pose.x)/pose.scale-64,dy=(p.y-pose.y)/pose.scale-centerY,angle=-pose.tilt*Math.PI/180,x=64+dx*Math.cos(angle)-dy*Math.sin(angle),y=centerY+dx*Math.sin(angle)+dy*Math.cos(angle),spawn=shownSpawns.find(spawn=>spawn.id===card.id),title=cardTitle(spawn,painter);
+      return {id:card.id,part:x>=132&&pose.width>140?'description':y>=pose.height-17?'subtitle':y>=title.y+(pose.height-192)-3?'title':'image'};
     },
     drop(event,editable){
       if(!layout)return null;const p=point(event),cards=layout.cards.filter(card=>card.visible&&editable(card.id));if(!cards.length)return null;
-      const bounds=card=>{const pose=card.pose(),next=layout.cards.slice(layout.cards.indexOf(card)+1).find(card=>card.visible),right=Math.min(pose.x+128*pose.scale,next?.pose().x??Infinity);return {pose,right,center:(pose.x+right)/2};};
-      const card=cards.reduce((best,card)=>Math.abs(p.x-bounds(card).center)<Math.abs(p.x-bounds(best).center)?card:best),{pose,right,center}=bounds(card),after=p.x>=center,view=P.guiViewport(target.width,target.height,Number(target.dataset.guiScale)),box=target.getBoundingClientRect();
-      return {id:card.id,after,x:(after?right:pose.x)/view.guiWidth*box.width,y:pose.y/view.guiHeight*box.height,height:192*pose.scale/view.guiHeight*box.height};
+      const bounds=cards.map(card=>{
+        const pose=card.pose(),next=layout.tiled?null:layout.cards.slice(layout.cards.indexOf(card)+1).find(card=>card.visible);
+        const right=Math.min(pose.x+128*pose.scale,next?.pose().x??Infinity),center=(pose.x+right)/2;
+        const rowDistance=layout.tiled?Math.abs(p.y-card.layout.y-pose.height*pose.scale/2):0;
+        return {id:card.id,pose,right,center,rowDistance};
+      });
+      const {id,pose,right,center}=bounds.reduce((best,card)=>card.rowDistance<best.rowDistance||
+        card.rowDistance===best.rowDistance&&Math.abs(p.x-card.center)<Math.abs(p.x-best.center)?card:best);
+      const after=p.x>=center,view=P.guiViewport(target.width,target.height,Number(target.dataset.guiScale)),box=target.getBoundingClientRect();
+      return {id,after,x:(after?right:pose.x)/view.guiWidth*box.width,y:pose.y/view.guiHeight*box.height,height:pose.height*pose.scale/view.guiHeight*box.height};
     },
     needsResourcePack(spawn,data){return !!spawn?.image&&!uploaded.has(data)&&cover(spawn)===images.get('card_fallback');},
-    draw({spawns,selectedId,cardBorders=true,guiScale=3,width:pixelWidth=1920,height:pixelHeight=1080,phase='cards',expanded=false,page=null,intro,time=0,names={},pictureData,kit,kits=[],kitIndex=0,kitCount=1,inventoryMode='player',kitPreview='inventory'}){
+    draw({spawns,selectedId,cardBorders=true,cardLayout='row',cardsPerPage,guiScale=3,width:pixelWidth=1920,height:pixelHeight=1080,phase='cards',expanded=false,page=null,intro,time=0,names={},pictureData,kit,kits=[],kitIndex=0,kitCount=1,inventoryMode='player',kitPreview='inventory'}){
       if(target.width!==pixelWidth||target.height!==pixelHeight){target.width=pixelWidth;target.height=pixelHeight;}target.dataset.guiScale=String(guiScale);target.dataset.previewPhase=phase;
       const view=P.guiViewport(pixelWidth,pixelHeight,guiScale),w=view.guiWidth,h=view.guiHeight,old={ctx,renderer,viewport,scroll};
       try{
@@ -323,26 +343,31 @@ async function monitorPreview(target,{selectKit}={}){
           while(width(literal(title))>Math.min(w-24,bw+60))title=Array.from(title).slice(0,-1).join('');
           if(titleY>=16)text('Choose your starting kit',center,titleY-12,{center:true});text(title,center,titleY,{center:true});if(budget)text(budget,center,titleY+11,{center:true,color:0xf2cd83,limit:w-16,maxLines:1});
         }else{
-          const index=Math.max(0,spawns.findIndex(entry=>entry.id===selectedId)),pageIndex=page===null?Math.floor(index/10):Math.max(0,Math.min(page,Math.floor(Math.max(0,spawns.length-1)/10))),shown=spawns.slice(pageIndex*10,pageIndex*10+10),key=JSON.stringify([shown.map(entry=>entry.id),w,h]);
-          if(key!==signature){signature=key;layout=new HeritagePresentation.Cards(shown.map(entry=>entry.id),w,h,clock());}
-          const slotsKey=JSON.stringify([pageIndex,w,h]);if(slotsKey!==slotSignature){slotSignature=slotsKey;reorderMotion=null;settling=false;}shownPage=pageIndex;
+          const size=cardsPerPage??F.defaultCardsPerPage(cardLayout),index=Math.max(0,spawns.findIndex(entry=>entry.id===selectedId)),last=Math.floor(Math.max(0,spawns.length-1)/size);
+          const pageIndex=page===null?Math.floor(index/size):P.clamp(page,0,last),start=pageIndex*size;
+          const shown=spawns.slice(start,start+size),fullPage=Math.min(size,spawns.length),tiled=cardLayout==='tiles';
+          const slotsKey=JSON.stringify([pageIndex,w,h,cardLayout,size,fullPage]),key=JSON.stringify([slotsKey,shown.map(entry=>entry.id)]);
+          if(key!==signature){signature=key;layout=new HeritagePresentation.Cards(shown.map(entry=>entry.id),w,h,clock(),{tiled,fullPage});}
+          if(slotsKey!==slotSignature){slotSignature=slotsKey;reorderMotion=null;settling=false;}shownStart=start;
           shownSpawns=shown;shownPictures=pictureData??{};const selected=shown.some(spawn=>spawn.id===selectedId)?selectedId:null,targetExpanded=expanded?selected:null;layout.selected=selected;if(selected)layout.preview=selected;if(layout.expanded!==targetExpanded){layout.expanded=targetExpanded;layout.layout(clock(),true);}const frame=layout.frame(clock(),drag?{}:pointer),draw=card=>{const spawn=shown.find(entry=>entry.id===card.id),pose=card.pose();drawCard(spawn,pose.x,pose.y,pose.scale,pose,pose.opacity*(drag?.id===card.id ? .25 : 1),uploaded.get(pictureData?.[spawn.id])??cover(spawn),cardBorders);};
           if((drag||settling)&&layout.cards.length){
-            reorderMotion??=new HeritagePresentation.Reorder(matchMedia('(prefers-reduced-motion: reduce)').matches?0:180);reorderMotion.seed(layout.cards.map(card=>[card.id,card.pose().x]));
-            const ids=drag?.order??spawns.map(spawn=>spawn.id),visible=ids.slice(pageIndex*10,pageIndex*10+10),slots=layout.cards.map(card=>card.target),targets=new Map(),initial=new Map(),all=new Set([...shown.map(spawn=>spawn.id),...visible,...reorderMotion.positions.keys()]),prototype=slots[0];
+            seedReorder(layout.cards.map(card=>[card.id,card.pose()]));
+            const ids=drag?.order??spawns.map(spawn=>spawn.id),visible=ids.slice(start,start+size),slots=layout.cards.map(card=>card.target);
+            const targets=[],initial=[],all=new Set([...shown.map(spawn=>spawn.id),...visible,...reorderMotion[0].positions.keys()]),prototype=slots[0];
             for(const id of all){
               const index=visible.indexOf(id),original=spawns.findIndex(spawn=>spawn.id===id);if(original<0)continue;
-              targets.set(id,index>=0?slots[index].x:ids.indexOf(id)<pageIndex*10?-128*prototype.scale:w);
-              initial.set(id,original<pageIndex*10?-128*prototype.scale:w);
+              const slot=slots[index],existing=layout.cards.find(card=>card.id===id)?.pose(),y=slot?.y??existing?.y??prototype.y;
+              targets.push([id,{x:slot?.x??(ids.indexOf(id)<start?-128*prototype.scale:w),y:tiled?y:existing?.y??y}]);
+              initial.push([id,{x:original<start?-128*prototype.scale:w,y}]);
             }
-            reorderMotion.seed(initial);const positions=reorderMotion.frame(targets,clock());
-            for(const id of ids)if(positions.has(id)){
-              const index=visible.indexOf(id),slot=slots[index]??prototype,spawn=spawns.find(spawn=>spawn.id===id),native=layout.cards.find(card=>card.id===id),pose={...(native?.pose()??slot),...slot,x:positions.get(id),y:native?.pose().y??slot.y,width:128,details:0,tilt:0};
+            seedReorder(initial);const [x,y]=reorderMotion.map((motion,index)=>motion.frame(new Map(targets.map(([id,pose])=>[id,pose[axes[index]]])),clock()));
+            for(const id of ids)if(x.has(id)){
+              const index=visible.indexOf(id),slot=slots[index]??prototype,spawn=spawns.find(spawn=>spawn.id===id),native=layout.cards.find(card=>card.id===id),pose={...native?.pose(),...slot,x:x.get(id),y:y.get(id),width:128,height:layout.cardHeight,details:0,tilt:0};
               drawCard(spawn,pose.x,pose.y,pose.scale,pose,drag?.id===id ? .25 : 1,uploaded.get(pictureData?.[id])??cover(spawn),cardBorders);
             }
-            if(!drag){settling=reorderMotion.active;if(!settling)reorderMotion=null;}
+            if(!drag){settling=reorderMotion.some(motion=>motion.active);if(!settling)reorderMotion=null;}
           }else{for(const card of layout.cards)if(card.id!==frame.foreground)draw(card);const front=layout.cards.find(card=>card.id===frame.foreground);if(front)draw(front);}
-          if(drag)drawCard(drag.spawn,P.clamp(drag.point.x-drag.offsetX*drag.scale,0,Math.max(0,w-128*drag.scale)),P.clamp(drag.point.y-drag.offsetY*drag.scale,0,Math.max(0,h-192*drag.scale)),drag.scale,{width:128,selection:1},.95,drag.picture,cardBorders);
+          if(drag)drawCard(drag.spawn,P.clamp(drag.point.x-drag.offsetX*drag.scale,0,Math.max(0,w-128*drag.scale)),P.clamp(drag.point.y-drag.offsetY*drag.scale,0,Math.max(0,h-drag.height*drag.scale)),drag.scale,{width:128,height:drag.height,selection:1},.95,drag.picture,cardBorders);
           text('Choose your starting location',w/2,12,{center:true});if(!shown.length)text('Add a starting location',w/2,h/2,{center:true});
         }
       }finally{ctx=old.ctx;renderer=old.renderer;viewport=old.viewport;scroll=old.scroll;}
@@ -383,7 +408,7 @@ function resizeParty(){
   if(cards?.expanded){
     const index=session.choices.spawns.findIndex(spawn=>spawn.id===cards.expanded&&session.fits(spawn));
     if(index<0){cards=null;outgoingCards=[];expanded='';scroll=0;}
-    else page=Math.floor(index/F.pageSize);
+    else page=Math.floor(index/session.choices.cardsPerPage);
   }
   if(session.spawn&&(!session.choices.spawns.includes(session.spawn)||!session.fits(session.spawn))&&!['intro','complete'].includes(session.phase)){
     session.phase='location';session.spawn=null;session.kit=null;
@@ -664,25 +689,28 @@ function back(){
   else if(['kit-confirm','kit-shop'].includes(phase))go();
   else if(['kit','review'].includes(phase))transition.fade(now,()=>{go();transition.reveal(clock());});
 }
-const pageIds=()=>session.choices.spawns.slice(page*F.pageSize,(page+1)*F.pageSize).map(spawn=>spawn.id);
+const pageIds=()=>session.choices.spawns.slice(page*session.choices.cardsPerPage,(page+1)*session.choices.cardsPerPage).map(spawn=>spawn.id);
 function browseLocation(offset,byPage=false){
   if(!cards||cards.expanded!==null||cards.progress(clock())!==0)return;
   const choices=session.choices.spawns,index=Math.max(0,choices.findIndex(spawn=>spawn.id===cards.preview));
-  const nextIndex=F.browseLocation(choices.length,index,offset,byPage);
+  const nextIndex=F.browseLocation(choices.length,index,offset,byPage,session.choices.cardsPerPage);
   if(nextIndex===index)return;
-  const nextPage=Math.floor(nextIndex/F.pageSize);
+  const nextPage=Math.floor(nextIndex/session.choices.cardsPerPage);
   if(nextPage!==page){
     const direction=Math.sign(nextPage-page);page=nextPage;
     outgoingCards=cards.turn(pageIds(),direction,clock());
   }
   browseFocus=cards.preview=choices[nextIndex].id;
-  keyboard=true;hoverReady=true;if(event.defaultPrevented)return;
+  keyboard=true;hoverReady=true;
 }
 function locationsScreen(w,h,now){
-  page=Math.min(page,Math.max(0,Math.ceil(session.choices.spawns.length/F.pageSize)-1));
+  const {spawns,cardsPerPage,cardLayout}=session.choices,fullPage=Math.min(cardsPerPage,spawns.length);
+  page=Math.min(page,Math.max(0,Math.ceil(spawns.length/cardsPerPage)-1));
   const ids=pageIds();
-  if(!cards)cards=new HeritagePresentation.Cards(ids,w,h,now);
-  else if(cards.width!==w||cards.height!==h||cards.cards.length!==ids.length||cards.cards.some((card,index)=>card.id!==ids[index])){cards.reset(ids,w,h,now);outgoingCards=[];}
+  if(!cards)cards=new HeritagePresentation.Cards(ids,w,h,now,{tiled:cardLayout==='tiles',fullPage});
+  else if(cards.width!==w||cards.height!==h||cards.fullPage!==fullPage||cards.cards.length!==ids.length||cards.cards.some((card,index)=>card.id!==ids[index])){
+    cards.reset(ids,w,h,now,fullPage);outgoingCards=[];
+  }
   if(session.phase==='location-confirm'&&!cards.confirming)cards.confirm(session.spawn.id,true,now);
   const focused=browseFocus??document.activeElement?.dataset.action?.replace(/^card-/,'');
   cardFrame=cards.frame(now,partyOpen?{}:{...pointer,focused,keyboard});expanded=cards.expanded??'';
@@ -706,23 +734,28 @@ function locationsScreen(w,h,now){
   let capacityHint='';
   for(let index=0;index<cards.cards.length;index++){
     const card=cards.cards[index],pose=card.pose();if(!active||!card.visible||pose.opacity<.05)continue;
-    const x=Math.round(pose.x),right=cards.expanded===null&&index+1<cards.cards.length?Math.min(x+Math.round(pose.width*pose.scale),Math.round(cards.cards[index+1].layout.x)):x+Math.round(pose.width*pose.scale);
+    const x=Math.round(pose.x),right=!cards.tiled&&cards.expanded===null&&index+1<cards.cards.length?Math.min(x+Math.round(pose.width*pose.scale),Math.round(cards.cards[index+1].layout.x)):x+Math.round(pose.width*pose.scale);
     const location=session.choices.spawns.find(spawn=>spawn.id===card.id);
     const available=session.fits(location),name=label(location,'title');
     const reason=available?'':bundled.translations['screen.kingdomsheritage.spawn_too_small']
       .replace('%1$s',session.remaining(location)).replace('%2$s',session.partySize);
-    hit('card-'+card.id,available?name:name+'. '+reason,x,card.layout.y-12*pose.scale,right-x,204*pose.scale,()=>{session.choose(card.id);cards.confirm(card.id,true,clock());if(cards.cards.length>1)sound('dissolve');enter();},!available);
+    const lift=cards.tiled?7:12;
+    hit('card-'+card.id,available?name:name+'. '+reason,x,card.layout.y-lift*pose.scale,right-x,(pose.height+lift)*pose.scale,()=>{session.choose(card.id);cards.confirm(card.id,true,clock());if(cards.cards.length>1)sound('dissolve');enter();},!available);
     if(cardFrame.hovered===card.id)capacityHint=reason;
   }
   if(browseFocus&&buttons.get('card-'+browseFocus)?.isConnected){buttons.get('card-'+browseFocus).focus({preventScroll:true});browseFocus=null;}
   const preview=cards.cards.find(card=>card.id===cards.preview),spawn=session.choices.spawns.find(entry=>entry.id===cards.preview);
   if(active&&preview&&session.fits(spawn)&&(expanded||label(spawn,'description'))){
-    const pose=preview.pose(),index=cards.cards.indexOf(preview),x=Math.round(pose.x),right=expanded?x+Math.round(pose.width*pose.scale):Math.min(x+Math.round(pose.width*pose.scale),index+1<cards.cards.length?Math.round(cards.cards[index+1].layout.x):Infinity),aw=Math.max(12,Math.round(19*pose.scale)),ax=x+Math.min(Math.round(109*pose.scale),Math.max(0,right-x-aw));
-    const node=hit('description-'+preview.id,expanded?'Collapse description':'Read description',ax,Math.round(pose.y)+Math.round(80*pose.scale),aw,Math.max(18,Math.round(32*pose.scale)),()=>{cards.expand(preview.id,clock());expanded=cards.expanded??'';scroll=0;});
-    ctx.save();ctx.translate(pose.x,pose.y);ctx.scale(pose.scale,pose.scale);ctx.translate(64,96);ctx.rotate(pose.tilt*Math.PI/180);ctx.translate(-64,-96);const sprite=images.get((expanded?'unselect':'select')+(node.matches(':hover,:focus-visible')?'_highlighted':''));ctx.drawImage(sprite,expanded?0:8,4,16,24,(ax-cardFrame.cards[index].layout.x)/pose.scale+1,84,16,24);ctx.restore();
+    const pose=preview.pose(),index=cards.cards.indexOf(preview),x=Math.round(pose.x),edge=x+Math.round(pose.width*pose.scale);
+    const right=!cards.tiled&&!expanded&&index+1<cards.cards.length?Math.min(edge,Math.round(cards.cards[index+1].layout.x)):edge;
+    const aw=Math.max(12,Math.round(19*pose.scale)),ax=x+Math.min(Math.round(109*pose.scale),Math.max(0,right-x-aw)),ay=(pose.height-32)/2;
+    const node=hit('description-'+preview.id,expanded?'Collapse description':'Read description',ax,Math.round(pose.y)+Math.round(ay*pose.scale),aw,Math.max(18,Math.round(32*pose.scale)),()=>{cards.expand(preview.id,clock());expanded=cards.expanded??'';scroll=0;});
+    ctx.save();cardTransform(pose.x,pose.y,pose.scale,pose.height,pose.tilt);
+    const sprite=images.get((expanded?'unselect':'select')+(node.matches(':hover,:focus-visible')?'_highlighted':''));
+    ctx.drawImage(sprite,expanded?0:8,4,16,24,(ax-preview.layout.x)/pose.scale+1,ay+4,16,24);ctx.restore();
   }
   if(progress>0||confirming){
-    const scale=Math.max(.1,Math.min(1,(w-32)/344,(h-116)/192)),limit=Math.max(1,Math.round(192*scale)),promptHeight=P.wrap(literal('Is this your choice?'),limit,renderer.advance).length*9,titleHeight=P.wrap(literal(label(session.spawn,'title')),limit,renderer.advance).slice(0,2).length*9;
+    const scale=Math.max(.1,Math.min(1,cards.fit(344,cards.cardHeight))),limit=Math.max(1,Math.round(192*scale)),promptHeight=P.wrap(literal('Is this your choice?'),limit,renderer.advance).length*9,titleHeight=P.wrap(literal(label(session.spawn,'title')),limit,renderer.advance).slice(0,2).length*9;
     const x=Math.round((w-344*scale)/2+152*scale)+Math.round((1-progress)*12),y=Math.trunc((h-promptHeight-titleHeight-64)/2),alpha=P.clamp((progress-.3)/.7);
     if(alpha>0){text('Is this your choice?',x,y,{limit,alpha:Math.max(4,Math.round(alpha*255))});text(label(session.spawn,'title'),x,y+promptHeight+6,{limit,color:0xf2cd83,maxLines:2,alpha:Math.max(4,Math.round(alpha*255))});}
     button('next',session.allowed().length===1?'Continue':'Yes, choose kit',x,y+promptHeight+titleHeight+18,Math.min(150,limit),next,!confirming||progress<1||!session.allowed().length,alpha);
@@ -735,7 +768,7 @@ function locationsScreen(w,h,now){
     const id=partyMembers.keys().next().value,player=peer(id),suggestion=session.choices.spawns[suggestionIndex],message=partyText('suggestion',player.name,label(suggestion,'title'));
     const fade=P.clamp((now-partyMembers.get(id))/180),card=cards.cards.find(entry=>entry.id===suggestion.id);
     if(card?.visible&&progress<1){
-      const pose=card.pose(),x=Math.round(pose.x+pose.width*pose.scale/2)-4,y=Math.round(pose.y+192*pose.scale)+4;
+      const pose=card.pose(),x=Math.round(pose.x+pose.width*pose.scale/2)-4,y=Math.round(pose.y+(cards.tiled?0:pose.height*pose.scale))+4;
       ctx.globalAlpha=fade*pose.opacity*(1-progress);face(player.image,x,y,8);ctx.globalAlpha=1;
     }
     if(fade>0){
@@ -747,9 +780,9 @@ function locationsScreen(w,h,now){
       text(message,Math.trunc(w/2),h-56,{center:true,color:node.matches(':hover,:focus-visible')?0xffff55:0xf2cd83,limit:w-8,maxLines:1,alpha:Math.round(fade*255)});
     }
   }
-  if(active&&!expanded&&session.choices.spawns.length>F.pageSize){
-    const buttonWidth=Math.min(130,Math.trunc((w-100)/2));arrow('previous-page','Previous page',Math.trunc((w-buttonWidth)/2)-40,h-34,()=>browseLocation(-1,true),page===0,{forward:false});arrow('next-page','Next page',Math.trunc((w+buttonWidth)/2)+8,h-34,()=>browseLocation(1,true),(page+1)*F.pageSize>=session.choices.spawns.length);
-    text((page+1)+' / '+Math.ceil(session.choices.spawns.length/F.pageSize),Math.trunc(w/2),h-22,{center:true});
+  if(active&&!expanded&&spawns.length>cardsPerPage){
+    const buttonWidth=Math.min(130,Math.trunc((w-100)/2));arrow('previous-page','Previous page',Math.trunc((w-buttonWidth)/2)-40,h-34,()=>browseLocation(-1,true),page===0,{forward:false});arrow('next-page','Next page',Math.trunc((w+buttonWidth)/2)+8,h-34,()=>browseLocation(1,true),(page+1)*cardsPerPage>=spawns.length);
+    text((page+1)+' / '+Math.ceil(spawns.length/cardsPerPage),Math.trunc(w/2),h-22,{center:true});
   }
   if(capacityHint&&!keyboard&&!partyOpen&&transition.phase==='idle'){
     const lines=P.wrap(literal(capacityHint),w-24,renderer.advance).map(line=>[line.glyphs.map(glyph=>glyph.ch).join(''),0xffffff]);
@@ -1244,7 +1277,7 @@ for(const kind of ['location','kit','intro'])$('flow-edit-'+kind).addEventListen
   if(kind==='kit')delete resume.purchases;
   editAfterClose={kind,id:kind==='location'?choices.location.id:kind==='kit'?choices.kit.id:choices.intro,locationId:choices.location.id,resume,progress:progressSnapshot()};close();
 });
-function restart(snapshot=null){if(!session)return;toggleParty(false);partyMembers.clear();partyInvites.clear();partyPage=0;partyPageAt=0;partyPageCells=[];outgoingPeers=[];partyFocusPage=false;waitingForParty=false;updateParty();transition.clear();cards=null;outgoingCards=[];browseFocus=null;kitFrames.clear();shopKit=null;shopPage=0;cardFrame=null;kitPhase='';previousPhase='';kitConfirmationFrom=0;kitConfirming=false;highlightedCard=null;hoverReady=false;musicFade=0;musicDuck=1;musicTick=Math.floor(clock()/50);opened=clock();session.restart();visited=new Set();planApplied=false;if(snapshot?.phase&&!session.resume(snapshot))notice='The previous choice is unavailable. Choose a location to continue.';page=Math.max(0,Math.floor(session.choices.spawns.findIndex(entry=>entry.id===plannedRoute?.spawnId)/F.pageSize));inventoryOptions={mode:$('flow-inventory-mode').value};poolOptions();if(snapshot?.phase&&Number.isInteger(snapshot.poolIndex)&&session.spawn?.pool?.[snapshot.poolIndex])$('flow-pool').value=String(snapshot.poolIndex);music.currentTime=0;music.muted=$('flow-mute').checked;music.play().catch(()=>{});enter();}
+function restart(snapshot=null){if(!session)return;toggleParty(false);partyMembers.clear();partyInvites.clear();partyPage=0;partyPageAt=0;partyPageCells=[];outgoingPeers=[];partyFocusPage=false;waitingForParty=false;updateParty();transition.clear();cards=null;outgoingCards=[];browseFocus=null;kitFrames.clear();shopKit=null;shopPage=0;cardFrame=null;kitPhase='';previousPhase='';kitConfirmationFrom=0;kitConfirming=false;highlightedCard=null;hoverReady=false;musicFade=0;musicDuck=1;musicTick=Math.floor(clock()/50);opened=clock();session.restart();visited=new Set();planApplied=false;if(snapshot?.phase&&!session.resume(snapshot))notice='The previous choice is unavailable. Choose a location to continue.';page=Math.max(0,Math.floor(session.choices.spawns.findIndex(entry=>entry.id===plannedRoute?.spawnId)/(session.choices.cardsPerPage??F.pageSize)));inventoryOptions={mode:$('flow-inventory-mode').value};poolOptions();if(snapshot?.phase&&Number.isInteger(snapshot.poolIndex)&&session.spawn?.pool?.[snapshot.poolIndex])$('flow-pool').value=String(snapshot.poolIndex);music.currentTime=0;music.muted=$('flow-mute').checked;music.play().catch(()=>{});enter();}
 function close(){dialog.close();}
 function openShop(kit){return open(null,null,{shop:kit});}
 async function open(output,state,options={}){
@@ -1330,6 +1363,9 @@ $('flow-stage').addEventListener('keydown',event=>{
   else if(['kit','kit-confirm','kit-shop'].includes(session.phase)&&event.key.toLowerCase()==='e'){event.preventDefault();sound('click');back();}
   else if(session.phase==='kit-confirm'&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)){event.preventDefault();const ids=['next','back','disconnect'],index=ids.findIndex(id=>buttons.get(id)===document.activeElement),direction=['ArrowLeft','ArrowUp'].includes(event.key)?-1:1;buttons.get(ids[(index+direction+ids.length)%ids.length])?.focus();}
   else if(session.phase==='review'&&visible!==Infinity&&[' ','Enter'].includes(event.key)&&F.revealed(segments,clock()-started)<reviewGlyphs.length){event.preventDefault();revealStory();}
+  else if(session.phase==='location'&&cards?.tiled&&['ArrowUp','ArrowDown'].includes(event.key)){
+    event.preventDefault();browseLocation(cards.verticalOffset(cards.cards.findIndex(card=>card.id===cards.preview),event.key==='ArrowUp'?-1:1));
+  }
   else if(session.phase==='location'&&['ArrowLeft','ArrowRight','PageUp','PageDown'].includes(event.key)){event.preventDefault();browseLocation(['ArrowLeft','PageUp'].includes(event.key)?-1:1,event.key.startsWith('Page'));}
   else if(session.phase==='kit-shop'&&['PageUp','PageDown'].includes(event.key)){event.preventDefault();changeShopPage(event.key==='PageUp'?-1:1);}
   else if(session.phase==='kit'&&['ArrowLeft','ArrowRight'].includes(event.key)&&!event.target.closest('#flow-inventory')){event.preventDefault();selectKit(session.kitIndex+(event.key==='ArrowLeft'?-1:1));}

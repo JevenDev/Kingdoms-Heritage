@@ -319,6 +319,13 @@ function inspect(state,catalog,{exporting=false,resources=exporting}={}) {
   report('Card borders',()=>{
     if(selection.card_borders!==undefined&&typeof selection.card_borders!=='boolean')throw Object.assign(fieldError('cardBorders','Card borders must be true or false.'),{path:['card_borders']});
   },undefined,selectionPath);
+  report('Card layout',()=>{
+    if(selection.card_layout!==undefined&&!['row','tiles'].includes(selection.card_layout))throw Object.assign(fieldError('cardLayout','Choose Row or Tiles.'),{path:['card_layout']});
+  },undefined,selectionPath);
+  report('Cards per page',()=>{
+    const count=selection.cards_per_page;
+    if(count!==undefined&&(!Number.isInteger(count)||count<1||count>2147483647))throw Object.assign(fieldError('cardsPerPage','Use a whole number from 1 to 2,147,483,647.'),{path:['cards_per_page']});
+  },undefined,selectionPath);
   add(selectionPath,selection);
   report('Kit order',()=>{if(state.kitOrder!==undefined&&(!Array.isArray(state.kitOrder)||state.kitOrder.some(id=>typeof id!=='string')||new Set(state.kitOrder).size!==state.kitOrder.length))throw fieldError('kitOrder','List each kit at most once.');});
   const selected=(Array.isArray(state.kits)?state.kits:[]).filter(entry=>entry.included);

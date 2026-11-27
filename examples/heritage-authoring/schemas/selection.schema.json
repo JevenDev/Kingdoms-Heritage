@@ -20,6 +20,18 @@
       "default": true,
       "description": "Draw the decorative frames around location cards."
     },
+    "card_layout": {
+      "type": "string",
+      "enum": ["row", "tiles"],
+      "default": "row",
+      "description": "Show starting locations in an overlapping row or as square tiles."
+    },
+    "cards_per_page": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647,
+      "description": "Maximum number of starting locations shown on each page. Defaults to 8 for tiles and 10 for a row."
+    },
     "kit_preview": {
       "type": "string",
       "enum": ["inventory", "model"],

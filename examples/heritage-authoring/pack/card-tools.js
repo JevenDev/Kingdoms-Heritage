@@ -3,7 +3,8 @@
 function create(config){
   const $=id=>document.getElementById(id),strip=$('card-context-strip'),list=$('context-cards'),popup=$('card-text-editor'),input=$('card-text-value'),description=$('card-text-description'),error=$('card-text-error'),pagers=[$('pack-card-pagination'),$('location-card-pagination'),strip];
   let context,page=0,lastPack='',lastSelected='',lastSelectedPage=-1,stripKey='',draft=null,gesture=null,edgeTimer=0,ignoreClickUntil=0;
-  const records=()=>context?.state.locations??[],resource=entry=>context.state.namespace+':'+entry.path,entry=id=>records().find(entry=>resource(entry)===id),editable=id=>!!entry(id),movable=id=>!!context?.model.ordered.some(spawn=>spawn.id===id),pages=()=>Math.max(1,Math.ceil((context?.model.ordered.length??0)/10));
+  const pageSize=()=>context?.model.cardsPerPage??HeritageFlow.pageSize;
+  const records=()=>context?.state.locations??[],resource=entry=>context.state.namespace+':'+entry.path,entry=id=>records().find(entry=>resource(entry)===id),editable=id=>!!entry(id),movable=id=>!!context?.model.ordered.some(spawn=>spawn.id===id),pages=()=>Math.max(1,Math.ceil((context?.model.ordered.length??0)/pageSize()));
   function closeText(focus=false){const canvas=popup.parentElement?.querySelector('canvas');draft=null;popup.hidden=true;error.hidden=true;if(focus)canvas?.focus({preventScroll:true});}
   function commitText(){
     if(!draft)return true;const field=draft.key==='description'?description:input,value=field.value;
@@ -14,28 +15,28 @@ function create(config){
   function controls(){
     const total=context?.model.ordered.length??0,selected=context?.model.ordered.findIndex(spawn=>spawn.id===context.model.id)??0;
     for(const pager of pagers){
-      for(const button of pager.querySelectorAll('[data-card-page]')){const action=button.dataset.cardPage;button.disabled=action==='previous'?page===0:action==='next'?page>=pages()-1:false;if(pager===strip)button.hidden=total<=10;else if(action==='current')button.hidden=Math.floor(Math.max(0,selected)/10)===page;}
-      pager.querySelector('[data-card-page-status]').textContent=pager===strip?(page+1)+' / '+pages():'Page '+(page+1)+' of '+pages()+' · '+total+' cards';pager.querySelector('[data-card-page-status]').hidden=pager===strip&&total<=10;
+      for(const button of pager.querySelectorAll('[data-card-page]')){const action=button.dataset.cardPage;button.disabled=action==='previous'?page===0:action==='next'?page>=pages()-1:false;if(pager===strip)button.hidden=total<=pageSize();else if(action==='current')button.hidden=Math.floor(Math.max(0,selected)/pageSize())===page;}
+      pager.querySelector('[data-card-page-status]').textContent=pager===strip?(page+1)+' / '+pages():'Page '+(page+1)+' of '+pages()+' · '+total+' cards';pager.querySelector('[data-card-page-status]').hidden=pager===strip&&total<=pageSize();
     }
   }
   function render(){
     if(!context){strip.hidden=true;for(const pager of pagers.slice(0,2))pager.hidden=true;return;}
-    const shown=context.model.ordered.slice(page*10,page*10+10),key=[context.packId,context.model.id,page,...shown.flatMap(spawn=>[spawn.id,spawn.title,spawn.title_key,spawn.image,context.pictureData[spawn.id]])];
-    if(key.length!==stripKey.length||key.some((value,index)=>value!==stripKey[index])){stripKey=key;list.replaceChildren(...shown.map((spawn,index)=>{const button=document.createElement('button'),image=document.createElement('img'),name=document.createElement('span'),own=editable(spawn.id),canMove=movable(spawn.id),title=HeritageFlow.label(spawn,'title',context.translations);button.type='button';button.className='context-card';button.dataset.contextCard=spawn.id;button.draggable=canMove;button.disabled=!canMove;button.setAttribute('aria-pressed',String(spawn.id===context.model.id));button.setAttribute('aria-label',(page*10+index+1)+'. '+title+(own?'':'. Default location, reorder only'));button.dataset.tooltip=JSON.stringify([title,own?'Drag to reorder. Alt+Left/Right also moves cards.':'Drag to reorder. Default card content is read only.']);image.draggable=false;image.alt='';const builtin=/^kingdomsheritage:textures\/gui\/locations\/(default|random|plains|village)\.png$/.exec(spawn.image??'');image.src=context.pictureData[spawn.id]??'pack/assets/'+(builtin?.[1]??'card_fallback')+'.png';name.textContent=title;button.append(image,name);return button;}));}
+    const start=page*pageSize(),shown=context.model.ordered.slice(start,start+pageSize()),key=[context.packId,context.model.id,start,...shown.flatMap(spawn=>[spawn.id,spawn.title,spawn.title_key,spawn.image,context.pictureData[spawn.id]])];
+    if(key.length!==stripKey.length||key.some((value,index)=>value!==stripKey[index])){stripKey=key;list.replaceChildren(...shown.map((spawn,index)=>{const button=document.createElement('button'),image=document.createElement('img'),name=document.createElement('span'),own=editable(spawn.id),canMove=movable(spawn.id),title=HeritageFlow.label(spawn,'title',context.translations);button.type='button';button.className='context-card';button.dataset.contextCard=spawn.id;button.draggable=canMove;button.disabled=!canMove;button.setAttribute('aria-pressed',String(spawn.id===context.model.id));button.setAttribute('aria-label',(start+index+1)+'. '+title+(own?'':'. Default location, reorder only'));button.dataset.tooltip=JSON.stringify([title,own?'Drag to reorder. Alt+Left/Right also moves cards.':'Drag to reorder. Default card content is read only.']);image.draggable=false;image.alt='';const builtin=/^kingdomsheritage:textures\/gui\/locations\/(default|random|plains|village)\.png$/.exec(spawn.image??'');image.src=context.pictureData[spawn.id]??'pack/assets/'+(builtin?.[1]??'card_fallback')+'.png';name.textContent=title;button.append(image,name);return button;}));}
     let host=$('location-editor').querySelector('.location-toolbar');if(context.embedded)host=$('content-editor').contentDocument?.querySelector('.author-content > .document-toolbar');
     if(host){const actions=host.querySelector('.document-actions-menu,.location-actions');if(strip.parentElement!==host||strip.nextSibling!==actions)host.insertBefore(strip,actions);}
     strip.hidden=!host||context.step!=='locations'||context.part==='details'&&!context.embedded;
-    $('pack-card-pagination').hidden=context.step!=='pack'||!context.packCards||context.model.ordered.length<=10;
-    $('location-card-pagination').hidden=context.step!=='locations'||context.part!=='details'||context.embedded||context.model.ordered.length<=10;
+    $('pack-card-pagination').hidden=context.step!=='pack'||!context.packCards||pages()<=1;
+    $('location-card-pagination').hidden=context.step!=='locations'||context.part!=='details'||context.embedded||pages()<=1;
     controls();const active=list.querySelector('[aria-pressed=true]');if(active){const left=active.offsetLeft-list.offsetLeft;if(left<list.scrollLeft)list.scrollLeft=left;else if(left+active.offsetWidth>list.scrollLeft+list.clientWidth)list.scrollLeft=left+active.offsetWidth-list.clientWidth;}
   }
   function update(value){
     if(gesture&&(!value||value.embedded||value.step==='pack'&&!value.packCards||value.packId!==context?.packId||value.step!==context?.step||value.part!==context?.part||!value.model.ordered.some(spawn=>spawn.id===gesture.id)))gesture.cancel();
     context=value;if(!value){closeText();render();return;}
-    const selectedPage=Math.max(0,Math.floor(value.model.ordered.findIndex(spawn=>spawn.id===value.model.id)/10));if(lastPack!==value.packId||lastSelected!==value.model.id||lastSelectedPage!==selectedPage){lastPack=value.packId;lastSelected=value.model.id;lastSelectedPage=selectedPage;page=selectedPage;}
+    const selectedPage=Math.max(0,Math.floor(value.model.ordered.findIndex(spawn=>spawn.id===value.model.id)/pageSize()));if(lastPack!==value.packId||lastSelected!==value.model.id||lastSelectedPage!==selectedPage){lastPack=value.packId;lastSelected=value.model.id;lastSelectedPage=selectedPage;page=selectedPage;}
     page=Math.min(page,pages()-1);if(draft&&(!entry(draft.id)||(entry(draft.id).fields[draft.key]??'')!==draft.original))closeText();render();
   }
-  for(const pager of pagers)pager.addEventListener('click',event=>{const button=event.target.closest('[data-card-page]');if(!button)return;if(!commitText())return;changePage(button.dataset.cardPage==='current'?Math.floor(Math.max(0,context.model.ordered.findIndex(spawn=>spawn.id===context.model.id))/10):page+(button.dataset.cardPage==='next'?1:-1));});
+  for(const pager of pagers)pager.addEventListener('click',event=>{const button=event.target.closest('[data-card-page]');if(!button)return;if(!commitText())return;changePage(button.dataset.cardPage==='current'?Math.floor(Math.max(0,context.model.ordered.findIndex(spawn=>spawn.id===context.model.id))/pageSize()):page+(button.dataset.cardPage==='next'?1:-1));});
   list.addEventListener('click',event=>{const button=event.target.closest('[data-context-card]');if(button&&!button.disabled&&editable(button.dataset.contextCard)&&commitText())config.selectContext(button.dataset.contextCard);});
   strip.addEventListener('keydown',event=>{
     if((event.ctrlKey||event.metaKey)&&['z','y'].includes(event.key.toLowerCase())){event.preventDefault();event.stopPropagation();config.undo(event.key.toLowerCase()==='y'||event.shiftKey?1:-1);return;}
