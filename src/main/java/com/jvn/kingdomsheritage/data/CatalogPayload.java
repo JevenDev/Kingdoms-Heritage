@@ -41,6 +41,8 @@ public final class CatalogPayload {
             choice.addProperty("title_key", spawn.titleKey());
             choice.addProperty("subtitle_key", spawn.subtitleKey());
             choice.addProperty("description_key", spawn.descriptionKey());
+            if (spawn.minPartySize() > 0) choice.addProperty("min_party_size", spawn.minPartySize());
+            if (spawn.maxPartySize() > 0) choice.addProperty("max_party_size", spawn.maxPartySize());
             JsonArray allowed = new JsonArray();
             equipment.values().stream().filter(spawn::allows).forEach(kit -> allowed.add(kit.id().toString()));
             choice.add("kits", allowed);

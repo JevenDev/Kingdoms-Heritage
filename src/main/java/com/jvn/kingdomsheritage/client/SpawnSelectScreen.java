@@ -262,8 +262,12 @@ public final class SpawnSelectScreen extends Screen {
 
     String selectedId() { return selected == null ? null : selected.get("id").getAsString(); }
 
+    static boolean locked(JsonObject choice) {
+        return choice.has("party_size_locked") || choice.has("requires_slots");
+    }
+
     boolean canSelect(String id) {
-        return spawns.stream().anyMatch(choice -> id(choice).equals(id) && !choice.has("requires_slots"));
+        return spawns.stream().anyMatch(choice -> id(choice).equals(id) && !locked(choice));
     }
 
     void updateCards(com.google.gson.JsonArray updates) {
@@ -273,7 +277,7 @@ public final class SpawnSelectScreen extends Screen {
         for (var element : updates) {
             var update = element.getAsJsonObject();
             var choice = byId.getOrDefault(update.get("id").getAsString(), update);
-            for (String key : List.of("remaining", "requires_slots")) {
+            for (String key : List.of("remaining", "requires_slots", "party_size", "party_size_locked")) {
                 if (update.has(key)) choice.add(key, update.get(key));
                 else choice.remove(key);
             }
@@ -289,7 +293,7 @@ public final class SpawnSelectScreen extends Screen {
     }
 
     void restoreSelection(String id) {
-        selected = spawns.stream().filter(choice -> !choice.has("requires_slots") && id(choice).equals(id)).findFirst().orElse(null);
+        selected = spawns.stream().filter(choice -> !locked(choice) && id(choice).equals(id)).findFirst().orElse(null);
         if (selected != null) {
             group = groupFor(selected);
             expanded = null;
@@ -601,7 +605,7 @@ public final class SpawnSelectScreen extends Screen {
     }
 
     private void choose(JsonObject choice) {
-        if (confirming || submitted || choice.has("requires_slots") || SelectionTransition.active()) return;
+        if (confirming || submitted || locked(choice) || SelectionTransition.active()) return;
         if (choosingGroup) {
             openGroup(choice == otherLocations.card() ? otherLocations : groups.stream().filter(entry -> entry.card() == choice).findFirst().orElseThrow());
             return;
@@ -659,9 +663,9 @@ public final class SpawnSelectScreen extends Screen {
         boolean kitsEnabled = ClientSelection.starterKitsEnabled();
         boolean valid = automaticKit == null || automaticKit.get("problem").getAsString().isEmpty();
         float progress = confirmationProgress(net.minecraft.Util.getMillis());
-        for (Card card : cards) card.active = !submitted && !confirming && progress == 0 && card.visible && !card.choice.has("requires_slots");
-        description.active = !submitted && !confirming && progress == 0 && !preview.has("requires_slots");
-        next.active = confirming && progress == 1 && selected != null && !selected.has("requires_slots")
+        for (Card card : cards) card.active = !submitted && !confirming && progress == 0 && card.visible && !locked(card.choice);
+        description.active = !submitted && !confirming && progress == 0 && !locked(preview);
+        next.active = confirming && progress == 1 && selected != null && !locked(selected)
                 && (!kitsEnabled || !kits.isEmpty()) && valid && !submitted;
         next.setTooltip(valid ? null : Tooltip.create(DefinitionJson.message(automaticKit, "problem", minecraft.player.registryAccess())));
         next.visible = confirming || progress > 0;
@@ -920,9 +924,19 @@ public final class SpawnSelectScreen extends Screen {
         }
 
         private void updateTooltip() {
-            var hint = choice.has("requires_slots")
-                    ? Component.translatable("screen.kingdomsheritage.spawn_too_small", choice.get("remaining").getAsInt(), choice.get("requires_slots").getAsInt())
-                    : getMessage();
+            Component hint = getMessage();
+            if (choice.has("party_size_locked")) {
+                int players = choice.get("party_size").getAsInt();
+                int minimum = net.minecraft.util.GsonHelper.getAsInt(choice, "min_party_size", 0);
+                hint = players < minimum
+                        ? Component.translatable("screen.kingdomsheritage.spawn_party_min", minimum)
+                        : Component.translatable("screen.kingdomsheritage.spawn_party_max", choice.get("max_party_size").getAsInt());
+            }
+            if (choice.has("requires_slots")) {
+                var capacity = Component.translatable("screen.kingdomsheritage.spawn_too_small",
+                        choice.get("remaining").getAsInt(), choice.get("requires_slots").getAsInt());
+                hint = choice.has("party_size_locked") ? hint.copy().append("\n").append(capacity) : capacity;
+            }
             setTooltip(Tooltip.create(hint));
         }
 
@@ -1051,13 +1065,25 @@ public final class SpawnSelectScreen extends Screen {
                 }
                 graphics.disableScissor();
             }
-            if (choice.has("requires_slots")) {
+            if (locked(choice)) {
                 graphics.fill(0, 0, frameWidth, cardHeight, Math.round(150 * layout.opacity) << 24);
+            }
+            int badgeY = 7;
+            if (choice.has("party_size")) {
+                int minimum = net.minecraft.util.GsonHelper.getAsInt(choice, "min_party_size", 0);
+                int maximum = net.minecraft.util.GsonHelper.getAsInt(choice, "max_party_size", 0);
+                var count = minimum > 0 && maximum > 0
+                        ? Component.translatable("screen.kingdomsheritage.spawn_party_bounds", minimum, maximum)
+                        : minimum > 0 ? Component.translatable("screen.kingdomsheritage.spawn_party_min_count", minimum)
+                        : Component.translatable("screen.kingdomsheritage.spawn_party_max_count", maximum);
+                int color = choice.has("party_size_locked") ? 0xffaaaa : 0xffffff;
+                SelectionText.draw(graphics, font, count, CARD_WIDTH - 7 - font.width(count), badgeY, textAlpha | color);
+                badgeY += font.lineHeight + 1;
             }
             if (choice.has("remaining")) {
                 var count = Component.translatable("screen.kingdomsheritage.spawn_remaining", choice.get("remaining").getAsInt());
                 int x = CARD_WIDTH - 7 - font.width(count);
-                SelectionText.draw(graphics, font, count, x, 7, textAlpha | 0xffffff);
+                SelectionText.draw(graphics, font, count, x, badgeY, textAlpha | 0xffffff);
             }
             graphics.pose().popPose();
         }

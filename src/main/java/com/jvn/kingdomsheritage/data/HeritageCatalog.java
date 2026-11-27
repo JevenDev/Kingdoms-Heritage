@@ -3,6 +3,7 @@ package com.jvn.kingdomsheritage.data;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.jvn.kingdomsheritage.network.HeritageNetwork;
 import java.io.IOException;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -89,6 +90,12 @@ public final class HeritageCatalog {
         }
         if (spawns.values().stream().noneMatch(spawn -> spawn.maxUses() == 0)) {
             throw new IllegalArgumentException("All spawn locations have limited uses. Make one location unlimited or add a fallback-only card.");
+        }
+        for (int players = 1; players <= HeritageNetwork.MAX_PARTY_SIZE; players++) {
+            int size = players;
+            if (spawns.values().stream().noneMatch(spawn -> spawn.maxUses() == 0 && spawn.allowsPartySize(size))) {
+                throw new IllegalArgumentException("No unlimited spawn location accepts a party of " + size + ". Adjust party size rules or add a fallback-only card.");
+            }
         }
         if (kits.isEmpty() || kits.size() > 128) {
             throw new IllegalArgumentException("Heritage requires between 1 and 128 enabled kits");

@@ -37,7 +37,7 @@ final class SpawnUsage extends SavedData {
     }
 
     private boolean fits(SpawnDefinition spawn, int players) {
-        return spawn.maxUses() == 0 || remaining(spawn) >= players;
+        return spawn.allowsPartySize(players) && (spawn.maxUses() == 0 || remaining(spawn) >= players);
     }
 
     private boolean needsFallback(int players) {
@@ -45,7 +45,7 @@ final class SpawnUsage extends SavedData {
     }
 
     boolean available(SpawnDefinition spawn, int players) {
-        return spawn != null && (spawn.fallbackOnly() ? needsFallback(players) : fits(spawn, players));
+        return spawn != null && fits(spawn, players) && (!spawn.fallbackOnly() || needsFallback(players));
     }
 
     void requireAvailable(SpawnDefinition spawn, int players) {
@@ -62,9 +62,14 @@ final class SpawnUsage extends SavedData {
             if (spawn.fallbackOnly() && !fallback) iterator.remove();
             else {
                 if (changesOnly && !spawn.fallbackOnly()) card.keySet().removeIf(key -> !key.equals("id"));
+                if (spawn.minPartySize() > 0 || spawn.maxPartySize() > 0) {
+                    card.addProperty("party_size", players);
+                    if (!spawn.allowsPartySize(players)) card.addProperty("party_size_locked", true);
+                }
                 if (spawn.maxUses() > 0) {
-                    card.addProperty("remaining", remaining(spawn));
-                    if (!fits(spawn, players)) card.addProperty("requires_slots", players);
+                    int remaining = remaining(spawn);
+                    card.addProperty("remaining", remaining);
+                    if (remaining < players) card.addProperty("requires_slots", players);
                 }
             }
         }

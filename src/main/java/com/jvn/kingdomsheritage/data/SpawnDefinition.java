@@ -1,6 +1,7 @@
 package com.jvn.kingdomsheritage.data;
 
 import com.google.gson.JsonObject;
+import com.jvn.kingdomsheritage.network.HeritageNetwork;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.resources.ResourceLocation;
@@ -11,12 +12,20 @@ public record SpawnDefinition(ResourceLocation id, String title, String descript
                               int order, Kind kind, ResourceLocation dimension, ResourceLocation target,
                               int x, int y, int z, boolean targetTag, ResourceLocation piece,
                               List<String> kits, int searchRadius, int randomRadius, String titleKey, String descriptionKey, IntroDefinition intro, List<SpawnDefinition> pool,
-                              String subtitle, String subtitleKey, boolean outline, int maxUses, boolean fallbackOnly) {
+                              String subtitle, String subtitleKey, boolean outline, int maxUses, boolean fallbackOnly,
+                              int minPartySize, int maxPartySize) {
     public enum Kind { DEFAULT, RANDOM, BIOME, STRUCTURE, FIXED, POOL }
 
     public SpawnDefinition {
         if (maxUses < 0) throw new IllegalArgumentException("max_uses cannot be negative");
         if (fallbackOnly && maxUses > 0) throw new IllegalArgumentException("A fallback-only location must be unlimited");
+        if (minPartySize < 0 || minPartySize > HeritageNetwork.MAX_PARTY_SIZE
+                || maxPartySize < 0 || maxPartySize > HeritageNetwork.MAX_PARTY_SIZE) {
+            throw new IllegalArgumentException("Party size must be between 1 and " + HeritageNetwork.MAX_PARTY_SIZE);
+        }
+        if (maxPartySize > 0 && minPartySize > maxPartySize) {
+            throw new IllegalArgumentException("min_party_size cannot exceed max_party_size");
+        }
         pool = List.copyOf(pool);
         if (kind == Kind.POOL && (pool.isEmpty() || pool.size() > 128)) {
             throw new IllegalArgumentException("pool must contain between 1 and 128 destinations");
@@ -43,6 +52,17 @@ public record SpawnDefinition(ResourceLocation id, String title, String descript
                            IntroDefinition intro, List<SpawnDefinition> pool, String subtitle, String subtitleKey, boolean outline) {
         this(id, title, description, image, order, kind, dimension, target, x, y, z, targetTag, piece,
                 kits, searchRadius, randomRadius, titleKey, descriptionKey, intro, pool, subtitle, subtitleKey, outline, 0, false);
+    }
+
+    public SpawnDefinition(ResourceLocation id, String title, String description, ResourceLocation image,
+                           int order, Kind kind, ResourceLocation dimension, ResourceLocation target,
+                           int x, int y, int z, boolean targetTag, ResourceLocation piece,
+                           List<String> kits, int searchRadius, int randomRadius, String titleKey, String descriptionKey,
+                           IntroDefinition intro, List<SpawnDefinition> pool, String subtitle, String subtitleKey,
+                           boolean outline, int maxUses, boolean fallbackOnly) {
+        this(id, title, description, image, order, kind, dimension, target, x, y, z, targetTag, piece,
+                kits, searchRadius, randomRadius, titleKey, descriptionKey, intro, pool, subtitle, subtitleKey,
+                outline, maxUses, fallbackOnly, 0, 0);
     }
 
     public static SpawnDefinition parse(ResourceLocation id, JsonObject json) {
@@ -75,7 +95,8 @@ public record SpawnDefinition(ResourceLocation id, String title, String descript
                 DefinitionJson.text(json, "title_key", 256, true), DefinitionJson.text(json, "description_key", 256, true),
                 json.has("intro") ? IntroDefinition.parse(GsonHelper.getAsJsonObject(json, "intro")) : null, pool(id, json, kind),
                 subtitle, DefinitionJson.text(json, "subtitle_key", 256, true), DefinitionJson.flag(json, "outline", true),
-                maxUses, DefinitionJson.flag(json, "fallback_only", false));
+                maxUses, DefinitionJson.flag(json, "fallback_only", false),
+                partySize(json, "min_party_size"), partySize(json, "max_party_size"));
     }
 
     private static List<SpawnDefinition> pool(ResourceLocation id, JsonObject json, Kind kind) {
@@ -137,6 +158,19 @@ public record SpawnDefinition(ResourceLocation id, String title, String descript
         int value = DefinitionJson.integer(json, key);
         if (value < 16 || value > 30000) throw new IllegalArgumentException(key + " must be between 16 and 30000 blocks");
         return value;
+    }
+
+    private static int partySize(JsonObject json, String key) {
+        if (!json.has(key)) return 0;
+        int value = DefinitionJson.integer(json, key);
+        if (value < 1 || value > HeritageNetwork.MAX_PARTY_SIZE) {
+            throw new IllegalArgumentException(key + " must be between 1 and " + HeritageNetwork.MAX_PARTY_SIZE);
+        }
+        return value;
+    }
+
+    public boolean allowsPartySize(int players) {
+        return players >= minPartySize && (maxPartySize == 0 || players <= maxPartySize);
     }
 
     public boolean allows(KitDefinition kit) {

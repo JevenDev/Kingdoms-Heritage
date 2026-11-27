@@ -202,7 +202,7 @@ public final class HeritageScreens {
     static boolean valid(JsonObject catalog) {
         if (spawn == null) return true;
         boolean hasSpawn = catalog.getAsJsonArray("spawns").asList().stream()
-                .anyMatch(value -> value.getAsJsonObject().get("id").getAsString().equals(spawn) && !value.getAsJsonObject().has("requires_slots"));
+                .anyMatch(value -> value.getAsJsonObject().get("id").getAsString().equals(spawn) && !SpawnSelectScreen.locked(value.getAsJsonObject()));
         if (!hasSpawn) return false;
         if (!ClientSelection.starterKitsEnabled()) return kit == null;
         var allowed = ClientSelection.allowedKits(catalog, spawn);
