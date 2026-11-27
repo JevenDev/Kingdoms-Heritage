@@ -2,8 +2,10 @@ package com.jvn.kingdomsheritage.client;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
+import com.jvn.kingdomsheritage.HeritageConfig;
 import com.jvn.kingdomsheritage.KingdomsHeritage;
 import com.jvn.kingdomsheritage.data.IntroDefinition;
+import com.jvn.kingdomsheritage.data.IntroScene;
 import com.jvn.kingdomsheritage.data.DialoguePacing;
 import com.jvn.toucanlib.client.ToucanTextRenderer;
 import com.jvn.kingdomsheritage.network.HeritageNetwork;
@@ -63,11 +65,13 @@ public final class SpawnIntroOverlay {
     private static float barSlant;
     private static int age;
     private static int continuePromptTicks;
+    private static int reducedPauseIndex;
     private static int handReturnTicks;
     private static int lastAudible;
     private static int nextBlip;
     private static boolean ready;
     private static boolean standalone;
+    private static boolean reducedMotion;
 
     private SpawnIntroOverlay() {}
 
@@ -75,8 +79,8 @@ public final class SpawnIntroOverlay {
         NeoForge.EVENT_BUS.addListener(SpawnIntroOverlay::screen);
         NeoForge.EVENT_BUS.addListener(SpawnIntroOverlay::interaction);
         NeoForge.EVENT_BUS.addListener(SpawnIntroOverlay::scroll);
-        NeoForge.EVENT_BUS.addListener(SpawnIntroOverlay::sceneKey);
-        NeoForge.EVENT_BUS.addListener(SpawnIntroOverlay::sceneMouse);
+        NeoForge.EVENT_BUS.addListener(SpawnIntroOverlay::continueKey);
+        NeoForge.EVENT_BUS.addListener(SpawnIntroOverlay::continueMouse);
         NeoForge.EVENT_BUS.addListener(SpawnIntroOverlay::fov);
         NeoForge.EVENT_BUS.addListener(SpawnIntroOverlay::renderSceneBody);
     }
@@ -84,8 +88,9 @@ public final class SpawnIntroOverlay {
     static void start(JsonObject message) {
         clear();
         standalone = message.has("cinematic");
+        reducedMotion = !standalone && HeritageConfig.REDUCED_MOTION.get();
         intro = IntroDefinition.parse(message.getAsJsonObject("intro"));
-        if (intro.scene() != null) {
+        if (!reducedMotion && intro.scene() != null) {
             try {
                 scene = new CinematicScene(intro.scene(), SceneClip.load(Minecraft.getInstance().getResourceManager(), intro.scene()));
             } catch (IOException | JsonParseException | IllegalArgumentException error) {
@@ -122,7 +127,7 @@ public final class SpawnIntroOverlay {
 
     public static boolean active() { return intro != null; }
     static boolean hidesHud() {
-        if (sceneReady()) return true;
+        if (sceneReady() || reducedMotion && showContinuePrompt()) return true;
         if (!active() || !intro.cinematicBars() || !intro.hideHudDuringBars()) return false;
         var timing = intro.timeline();
         return timing == null || age >= timing.barStartTicks()
@@ -156,6 +161,9 @@ public final class SpawnIntroOverlay {
         if (age < overlayDuration) {
             age++;
             if (age >= intro.textStartTicks()) blip(minecraft, visible(age - intro.textStartTicks()));
+            if (reducedMotion && age == overlayDuration && currentPause() != null) {
+                PacketDistributor.sendToServer(new HeritageNetwork.IntroWait(token, true));
+            }
         }
         if (scene != null) {
             boolean animating = scene.animating();
@@ -165,7 +173,7 @@ public final class SpawnIntroOverlay {
                 if (minecraft.options.getCameraType().isFirstPerson()) handReturnTicks = HAND_RETURN_TICKS;
             }
         }
-        if (age >= overlayDuration && (scene == null || scene.finished())) finish(true);
+        if (age >= overlayDuration && (scene == null ? currentPause() == null : scene.finished())) finish(true);
     }
 
     static void cancelArrival() {
@@ -202,9 +210,9 @@ public final class SpawnIntroOverlay {
         pacing = null;
         revealTicks = 0;
         age = layoutWidth = lastAudible = 0;
-        continuePromptTicks = 0;
+        continuePromptTicks = reducedPauseIndex = 0;
         nextBlip = 3;
-        ready = standalone = false;
+        ready = standalone = reducedMotion = false;
     }
 
     static int visible(float ticks) {
@@ -302,7 +310,7 @@ public final class SpawnIntroOverlay {
     }
 
     private static void fov(net.neoforged.neoforge.client.event.ViewportEvent.ComputeFov event) {
-        if (active() && event.usedConfiguredFov()) {
+        if (active() && !reducedMotion && event.usedConfiguredFov()) {
             event.setFOV(Math.max(1, event.getFOV() - 10 * (1 - worldReveal(overlayElapsed((float) event.getPartialTick())))));
         }
     }
@@ -379,7 +387,7 @@ public final class SpawnIntroOverlay {
         }
     }
 
-    private static void sceneKey(InputEvent.Key event) {
+    private static void continueKey(InputEvent.Key event) {
         var key = InputConstants.getKey(event.getKey(), event.getScanCode());
         if (pressedContinueKey != null && key.equals(pressedContinueKey.key())) {
             if (event.getAction() == GLFW.GLFW_REPEAT) {
@@ -388,25 +396,25 @@ public final class SpawnIntroOverlay {
             }
             pressedContinueKey = null;
         }
-        if (event.getAction() != GLFW.GLFW_PRESS || !awaitingSceneInput()) return;
+        if (event.getAction() != GLFW.GLFW_PRESS || !awaitingContinueInput()) return;
         var binding = continueBinding(Minecraft.getInstance());
         if (binding.isActiveAndMatches(key) || binding.isUnbound() && event.getKey() == GLFW.GLFW_KEY_E) {
             pressedContinueKey = new ContinueKey(key, binding);
             binding.consumeClick();
-            resumeScene();
+            continueIntro();
         }
     }
 
-    private static void sceneMouse(InputEvent.MouseButton.Pre event) {
-        if (awaitingSceneInput() && event.getAction() == GLFW.GLFW_PRESS
+    private static void continueMouse(InputEvent.MouseButton.Pre event) {
+        if (awaitingContinueInput() && event.getAction() == GLFW.GLFW_PRESS
                 && continueBinding(Minecraft.getInstance()).isActiveAndMatches(InputConstants.Type.MOUSE.getOrCreate(event.getButton()))) {
-            resumeScene();
+            continueIntro();
             event.setCanceled(true);
         }
     }
 
     private static KeyMapping continueBinding(Minecraft minecraft) {
-        String name = scene.currentPause().key();
+        String name = currentPause().key();
         for (var binding : minecraft.options.keyMappings) {
             if (binding.getName().equals(name) && !binding.isUnbound() && binding.getKeyConflictContext().isActive()) return binding;
         }
@@ -417,7 +425,7 @@ public final class SpawnIntroOverlay {
         var binding = continueBinding(minecraft);
         var key = binding.isUnbound() ? Component.literal("E") : binding.getTranslatedKeyMessage();
         var label = Component.literal("[").append(key).append("]").withStyle(ChatFormatting.YELLOW);
-        String prompt = scene.currentPause().prompt();
+        String prompt = currentPause().prompt();
         if (prompt == null) return Component.translatable("screen.kingdomsheritage.scene_continue", label);
         String[] parts = prompt.split("\\{key\\}", -1);
         var text = Component.literal(parts[0]);
@@ -425,18 +433,31 @@ public final class SpawnIntroOverlay {
         return text;
     }
 
+    private static IntroScene.Pause currentPause() {
+        if (scene != null) return scene.currentPause();
+        if (!reducedMotion || intro.scene() == null) return null;
+        var pauses = intro.scene().pauses();
+        return reducedPauseIndex < pauses.size() ? pauses.get(reducedPauseIndex) : null;
+    }
+
     private static boolean showContinuePrompt() {
-        return scene != null && scene.waiting() && age >= intro.overlayDurationTicks(revealTicks);
+        return ready && age >= intro.overlayDurationTicks(revealTicks) && currentPause() != null;
     }
 
-    private static boolean awaitingSceneInput() {
+    private static boolean awaitingContinueInput() {
         Minecraft minecraft = Minecraft.getInstance();
-        return sceneActive() && showContinuePrompt() && minecraft.screen == null && minecraft.getOverlay() == null;
+        if (minecraft.screen != null || minecraft.getOverlay() != null || !showContinuePrompt()) return false;
+        return reducedMotion ? minecraft.level != null && minecraft.level.dimension().location().equals(dimension) : sceneActive();
     }
 
-    private static void resumeScene() {
-        scene.resume();
+    private static void continueIntro() {
         continuePromptTicks = 0;
+        if (scene == null) {
+            reducedPauseIndex++;
+            if (currentPause() == null) finish(true);
+            return;
+        }
+        scene.resume();
         PacketDistributor.sendToServer(new HeritageNetwork.IntroWait(token, false));
     }
 

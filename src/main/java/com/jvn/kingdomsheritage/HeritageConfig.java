@@ -19,6 +19,7 @@ public final class HeritageConfig {
 
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec CLIENT_SPEC;
+    public static final ModConfigSpec.BooleanValue REDUCED_MOTION;
     public static final ModConfigSpec.BooleanValue SELECTION_MUSIC;
     public static final ModConfigSpec.EnumValue<SelectionMusicMode> SELECTION_MUSIC_MODE;
     public static final ModConfigSpec.EnumValue<InventoryPolicy> INVENTORY_POLICY;
@@ -61,6 +62,7 @@ public final class HeritageConfig {
         builder.pop();
         SPEC = builder.build();
         var client = new ModConfigSpec.Builder();
+        REDUCED_MOTION = client.define("reducedMotion", false);
         SELECTION_MUSIC = client.define("selectionMusic", true);
         SELECTION_MUSIC_MODE = client.comment("ALTERNATE rotates through the tracks across character creation sessions. ORIGINAL, SOLACE, and EXCUSES repeat the chosen track.")
                 .defineEnum("selectionMusicMode", SelectionMusicMode.ALTERNATE);

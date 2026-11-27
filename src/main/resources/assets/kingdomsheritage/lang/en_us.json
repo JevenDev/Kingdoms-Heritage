@@ -1,4 +1,6 @@
 {
+  "kingdomsheritage.configuration.reducedMotion": "Reduced Motion",
+  "kingdomsheritage.configuration.reducedMotion.tooltip": "Skip the arrival camera and player animation. Keep the fade, dialogue, and continue prompts.",
   "kingdomsheritage.configuration.selectionMusic": "Character Creation Music",
   "kingdomsheritage.configuration.selectionMusicMode": "Music Track",
   "kingdomsheritage.configuration.selectionMusicMode.tooltip": "Applies the next time you enter character creation. Alternate switches tracks between sessions. Pick a track to repeat it every session.",

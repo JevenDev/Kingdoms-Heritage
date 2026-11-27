@@ -75,7 +75,6 @@ final class CinematicScene {
 
     boolean firstPerson() { return sceneCameraType.isFirstPerson(); }
 
-    boolean waiting() { return waiting; }
     IntroScene.Pause currentPause() { return waiting ? scene.pauses().get(nextWait) : null; }
     boolean animating() { return age < scene.durationTicks(); }
     boolean finished() { return age >= scene.playbackTicks(); }
