@@ -189,6 +189,11 @@ function purchaseSlot(items,stack){
   }
   return matching>=0&&(count<=0||empty>=0)?matching:equipment>=0&&!items.has(equipment)?equipment:empty;
 }
+function partySizeLimit(spawn,players){
+  if(players<spawn.min_party_size)return 'min_party_size';
+  if(players>spawn.max_party_size)return 'max_party_size';
+  return '';
+}
 class Session {
   constructor(choices,{shopOnly=false}={}){
     this.choices=structuredClone(choices);this.shopOnly=shopOnly;
@@ -219,7 +224,7 @@ class Session {
     return spawn.max_uses===undefined?undefined:Math.max(0,spawn.max_uses-(this.used.get(spawn.id)??0));
   }
   fits(spawn){
-    return spawn.max_uses===undefined||this.remaining(spawn)>=this.partySize;
+    return !partySizeLimit(spawn,this.partySize)&&(spawn.max_uses===undefined||this.remaining(spawn)>=this.partySize);
   }
   restart(){
     this.groupId=null;
@@ -351,7 +356,7 @@ class Session {
     if(this.phase==='review')this.phase=this.kit.shop?'kit-shop':this.allowed().length===1?'location-confirm':'kit';
   }
 }
-const api={pageSize,defaultCardsPerPage,defaultShopColumns,maxShopColumns,shopRows,shopOfferIndices,shopLayout,shopPanelWidth,drawShopPanel,browseLocation,companionNames,compare,catalog,label,place,destination,arrival,locations,context,narration,revealed,Session};
+const api={pageSize,defaultCardsPerPage,defaultShopColumns,maxShopColumns,shopRows,shopOfferIndices,shopLayout,shopPanelWidth,drawShopPanel,browseLocation,companionNames,compare,catalog,label,place,destination,arrival,locations,context,narration,revealed,partySizeLimit,Session};
 if(typeof module!=='undefined')module.exports=api;
 else globalThis.HeritageFlow=api;
 })();

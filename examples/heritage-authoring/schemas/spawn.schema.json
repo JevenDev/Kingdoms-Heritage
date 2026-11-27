@@ -61,6 +61,18 @@
         "maximum": 2147483647,
         "description": "Number of players who can finish selection at this card across the world save. Omit for unlimited uses."
       },
+      "min_party_size": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 8,
+        "description": "Minimum players in the group, including the selecting player. Omit for no minimum."
+      },
+      "max_party_size": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 8,
+        "description": "Maximum players in the group. Must be at least min_party_size when both are set. Omit for no maximum."
+      },
       "fallback_only": {
         "type": "boolean",
         "default": false,

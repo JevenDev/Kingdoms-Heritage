@@ -4,7 +4,7 @@ const registry=typeof module!=='undefined'?require('./locations.js'):HeritageLoc
 const preview=typeof module!=='undefined'?require('../editor/engine.js'):HeritagePreview;
 const scenes=typeof module!=='undefined'?require('../editor/scenes.js'):HeritageScenes;
 const fieldError=(field,message)=>Object.assign(new Error(message),{field});
-const labels={search_radius:'Search distance',random_radius:'Random spawn distance',order:'Position in the menu',title:'Location name'};
+const labels={min_party_size:'Minimum party size',max_party_size:'Maximum party size',search_radius:'Search distance',random_radius:'Random spawn distance',order:'Position in the menu',title:'Location name'};
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const copy=value=>JSON.parse(JSON.stringify(value));
 const validatedIntroDocuments=new WeakMap();
@@ -54,8 +54,8 @@ function selectionDocument(state){
   return document;
 }
 const emptyKit={id:'builtin-empty',name:'Empty-handed',document:{title:'Empty-handed',description:'Begin with an empty inventory.',items:[]},error:'',warnings:[]};
-const numericFields=['max_uses','x','y','z','order','search_radius','random_radius'];
-const fields=['max_uses','fallback_only','title','subtitle','description','outline','title_key','subtitle_key','description_key','type','dimension','target','piece','x','y','z','order','search_radius','random_radius','image'];
+const numericFields=['max_uses','min_party_size','max_party_size','x','y','z','order','search_radius','random_radius'];
+const fields=['max_uses','min_party_size','max_party_size','fallback_only','title','subtitle','description','outline','title_key','subtitle_key','description_key','type','dimension','target','piece','x','y','z','order','search_radius','random_radius','image'];
 const destinationFields=['type','dimension','target','piece','x','y','z','search_radius','random_radius','intro'];
 const slug=value=>String(value).toLowerCase().replace(/[^a-z0-9_-]+/g,'_').replace(/^_+|_+$/g,'')||'untitled';
 function fileId(value,label) {
@@ -173,6 +173,11 @@ function validateSpawn(document,validatedIntros=new Set()) {
     if(document.fallback_only)throw fieldError('max_uses','A fallback-only location must be unlimited.');
     if(!Number.isInteger(document.max_uses)||document.max_uses<1||document.max_uses>2147483647)throw fieldError('max_uses','Use a whole number from 1 to 2147483647, or leave blank for unlimited uses.');
   }
+  for(const field of ['min_party_size','max_party_size']){
+    const size=document[field];
+    if(size!==undefined&&(!Number.isInteger(size)||size<1||size>8))throw fieldError(field,'Use a whole number from 1 to 8, or leave it blank.');
+  }
+  if(document.min_party_size>document.max_party_size)throw fieldError('max_party_size','Maximum party size must be at least the minimum.');
   const type=typeof document.type==='string'?document.type.toLowerCase():'';
   if(!types.includes(type))throw fieldError('type','Choose a location type.');
   if(document.enabled===false)throw fieldError('enabled','This location is disabled.');
@@ -223,7 +228,7 @@ function orderedKitIds(state,catalog){
   return ids.sort((a,b)=>{if(ranks.has(a)||ranks.has(b))return (ranks.get(a)??Infinity)-(ranks.get(b)??Infinity);const first=definitions.get(a),second=definitions.get(b);return first.order-second.order||(first.path<second.path?-1:first.path>second.path?1:first.namespace<second.namespace?-1:first.namespace>second.namespace?1:0);});
 }
 function locationDocument(entry,namespace,{strict=true,resolveIntro,kits}) {
-  const replaced=new Set([...fields,'pool','intro','kits','enabled'].filter(key=>!['outline','max_uses','fallback_only'].includes(key)||entry.fields?.[key]!==undefined)),type=entry.fields?.type;
+  const replaced=new Set([...fields,'pool','intro','kits','enabled'].filter(key=>!['outline','max_uses','min_party_size','max_party_size','fallback_only'].includes(key)||entry.fields?.[key]!==undefined)),type=entry.fields?.type;
   const document=copy(Object.fromEntries(Object.entries(entry.document??{}).filter(([key])=>!replaced.has(key))));
   const relevant=fields.filter(key=>key!=='piece'||type==='structure').filter(key=>key!=='target'||['biome','structure'].includes(type)).filter(key=>!['x','y','z'].includes(key)||type==='fixed');
   Object.assign(document,settings(entry.fields??{},relevant,strict));
@@ -399,7 +404,7 @@ function inspect(state,catalog,{exporting=false,resources=exporting}={}) {
   const locations=Array.isArray(state.locations)?state.locations:[];
   if(locations.length<1)errors.push('Add at least one starting location.');
   const spawnIds=new Set(bundledLocationIds(state));
-  let unlimited=[...spawnIds].some(id=>state.bundledLocations?.[id]?.max_uses===undefined);
+  const unlimited=[...spawnIds].map(id=>state.bundledLocations?.[id]??{}).filter(spawn=>spawn.max_uses===undefined);
   for(const entry of locations)report('Location '+(entry.fields?.title||entry.path||'Untitled'),()=>{
     const path=fileId(entry.path,'Location file name');
     const picture=usesPicture(entry)?(resources?pictureBytes(entry.picture):true):null;
@@ -418,7 +423,7 @@ function inspect(state,catalog,{exporting=false,resources=exporting}={}) {
     }
     if(document.kits.length>128)throw fieldError('kits','A location can allow at most 128 kits.');
     validateSpawn(document,validatedIntros);
-    if(document.max_uses===undefined)unlimited=true;
+    if(document.max_uses===undefined)unlimited.push(document);
     for(const place of [document,...(document.pool??[])]) {
       const type=place.type.toLowerCase();
       if(place.dimension&&isCustomResource(place.dimension,'dimension'))warnings.push('Custom dimensions must be installed and checked in-game with /heritage validate @s.');
@@ -437,7 +442,9 @@ function inspect(state,catalog,{exporting=false,resources=exporting}={}) {
       add(path,copy(document));
     }
   });
-  if(spawnIds.size&&!unlimited)errors.push('All spawn locations have limited uses. Make one location unlimited or add a fallback-only card.');
+  if(spawnIds.size&&!unlimited.length)errors.push('All spawn locations have limited uses. Make one location unlimited or add a fallback-only card.');
+  const uncovered=Array.from({length:8},(_,index)=>index+1).filter(size=>!unlimited.some(spawn=>size>=(spawn.min_party_size??1)&&size<=(spawn.max_party_size??8)));
+  if(unlimited.length&&uncovered.length)errors.push('No unlimited location accepts these party sizes: '+uncovered.join(', ')+'. Adjust the rules or add a fallback-only card.');
   if(spawnIds.size>50)errors.push('A datapack can contain at most 50 starting locations, including bundled locations.');
   const originalDescription=state.packMetadata?.pack?.description;
   const descriptionChanged=state.description!==(typeof originalDescription==='string'?originalDescription:JSON.stringify(originalDescription));

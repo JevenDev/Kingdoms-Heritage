@@ -614,7 +614,7 @@ function renderLocation({sync=true,refreshContext=true}={}) {
   $('location-id').value=entry.path;
   document.querySelectorAll('[data-location-field]').forEach(field=>{
     const key=field.dataset.locationField;
-    field.value=entry.fields[key]??(['outline','max_uses','fallback_only'].includes(key)?entry.document?.[key]:undefined)??(key==='outline'?true:'');
+    field.value=entry.fields[key]??(['outline','max_uses','min_party_size','max_party_size','fallback_only'].includes(key)?entry.document?.[key]:undefined)??(key==='outline'?true:'');
   });
   const fallback=(entry.fields.fallback_only??entry.document?.fallback_only)===true;
   document.querySelector('[data-location-field="fallback_only"]').value=String(fallback);

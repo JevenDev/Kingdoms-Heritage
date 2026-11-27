@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 const P=typeof module!=='undefined'?require('./engine.js'):HeritagePreview;
-const bundleUrl=typeof module==='undefined'?new URL('../pack/assets/defaults.json?v=12',document.currentScript.src):null;
+const bundleUrl=typeof module==='undefined'?new URL('../pack/assets/defaults.json?v=13',document.currentScript.src):null;
 const defaultSceneId='kingdomsheritage:wake_up',fadeTicks=10;
 const presets=[
   {id:defaultSceneId,label:'Wake-up · First person'},
