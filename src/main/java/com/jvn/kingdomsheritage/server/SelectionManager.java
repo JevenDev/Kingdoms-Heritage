@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.jvn.kingdomsheritage.HeritageConfig;
 import com.jvn.kingdomsheritage.KingdomsHeritage;
 import com.jvn.kingdomsheritage.compat.EquipmentCompat;
+import com.jvn.kingdomsheritage.compat.GrandTeleportCompat;
 import com.jvn.kingdomsheritage.data.CatalogPayload;
 import com.jvn.kingdomsheritage.data.HeritageCatalog;
 import com.jvn.kingdomsheritage.data.HeritageException;
@@ -118,7 +119,8 @@ public final class SelectionManager {
         var level = player.server.overworld();
         BlockPos spawn = level.getSharedSpawnPos();
         double y = level.getMaxBuildHeight() + 1000;
-        player.setCamera(player);
+        //god knows why grand teleport is this way
+        GrandTeleportCompat.withoutTransition(player, () -> player.setCamera(player));
         player.stopRiding();
         if (player.gameMode.getGameModeForPlayer() != GameType.ADVENTURE) player.setGameMode(GameType.ADVENTURE);
         var abilities = player.getAbilities();
@@ -130,7 +132,8 @@ public final class SelectionManager {
         }
         player.setNoGravity(true);
         if (player.level() != level || player.distanceToSqr(spawn.getX() + 0.5, y, spawn.getZ() + 0.5) > 0.0001) {
-            player.teleportTo(level, spawn.getX() + 0.5, y, spawn.getZ() + 0.5, player.getYRot(), player.getXRot());
+            GrandTeleportCompat.withoutTransition(player, () -> player.teleportTo(
+                    level, spawn.getX() + 0.5, y, spawn.getZ() + 0.5, player.getYRot(), player.getXRot()));
             player.connection.resetPosition();
         }
         player.setDeltaMovement(Vec3.ZERO);
@@ -420,8 +423,8 @@ public final class SelectionManager {
 
     static void teleport(ServerPlayer player, SpawnResolver.Destination destination, float yaw) {
         BlockPos position = destination.position();
-        player.teleportTo(destination.level(), position.getX() + 0.5, position.getY(), position.getZ() + 0.5,
-                java.util.Set.of(), yaw, 0);
+        GrandTeleportCompat.withoutTransition(player, () -> player.teleportTo(destination.level(),
+                position.getX() + 0.5, position.getY(), position.getZ() + 0.5, java.util.Set.of(), yaw, 0));
         player.connection.resetPosition();
         // dimension travel can be cancelled even when teleportTo returns true
         if (player.level() != destination.level()

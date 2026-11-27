@@ -5,6 +5,7 @@
   "mixins": [
     "SelectionPacketGuard",
     "CinematicMovementGuard",
+    "GrandTeleportTransition",
     "KitEquipmentUpdates"
   ],
   "client": [

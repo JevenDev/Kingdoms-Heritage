@@ -3,6 +3,7 @@ package com.jvn.kingdomsheritage.server;
 import com.google.gson.JsonObject;
 import com.jvn.kingdomsheritage.api.DialogueContext;
 import com.jvn.kingdomsheritage.api.HeritageDialogue;
+import com.jvn.kingdomsheritage.compat.GrandTeleportCompat;
 import com.jvn.kingdomsheritage.data.HeritageCatalog;
 import com.jvn.kingdomsheritage.data.IntroDefinition;
 import com.jvn.kingdomsheritage.data.SpawnDefinition;
@@ -180,7 +181,8 @@ public final class SpawnIntro {
         if (!hold.locked) return;
         player.stopRiding();
         if (player.position().distanceToSqr(hold.position) > 0.0001) {
-            player.teleportTo(player.serverLevel(), hold.position.x, hold.position.y, hold.position.z, hold.yaw, hold.pitch);
+            GrandTeleportCompat.withoutTransition(player, () -> player.teleportTo(
+                    player.serverLevel(), hold.position.x, hold.position.y, hold.position.z, hold.yaw, hold.pitch));
             // vanilla restores its saved connection position after player ticks
             player.connection.resetPosition();
         }
