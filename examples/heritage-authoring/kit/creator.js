@@ -40,7 +40,7 @@ const view=new V.Inventory($('inventory'),{
   onWithdrawPurse:value=>editPurse(kit=>M.withdrawPurse(kit,value,slot=>!drafts.has(slot)))
 });
 const preview=new HeritageEquipmentEditor({getDocument:()=>documentState,getSelection:()=>selected,onSelect:selectSlot,onUpdate:(saveHistory=false)=>{display();if(saveHistory)record();else scheduleSave();},notice,canSwitch:()=>{if(errorState?.target==='count'){notice('Fix the count before changing inventory views.');return false;}return true;}});
-const statPaths=['starting_health','starting_hunger','attributes','starting_resources'];
+const statPaths=['starting_health','starting_hunger','attributes','starting_resources','starting_effects','show_starting_effects'];
 const invalidStats=()=>!!errorState?.validation&&statPaths.includes(errorState.path?.[0]);
 const statsEditor=HeritageKitStatsEditor.create($('kit-stats'),{
   getKit:()=>documentState,

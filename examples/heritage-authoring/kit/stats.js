@@ -6,6 +6,7 @@ const pursePath=['starting_resources',purseId];
 const maxBalance=9_223_372_036_854_775_807n;
 const denominations={gold:10_000n,silver:100n,bronze:1n};
 const maxHealth='minecraft:generic.max_health',armor='minecraft:generic.armor';
+const infiniteEffectDuration=-1,maxEffectSeconds=1_000_000,maxEffectAmplifier=255;
 const operations={
   add_value:'Add value',
   add_multiplied_base:'Multiply base',
@@ -57,7 +58,8 @@ function preview(kit){
   for(const bonus of bonuses)add(bonus.attribute,{...bonus,id:'kingdomsheritage:starting_kit'});
   const values=id=>[...(modifiers.get(id)?.values()??[])],maximum=Math.fround(project(20,values(maxHealth),1,1024));
   const mana=manaPreview(kit,values(maxMana));
-  return {...(mana?{mana}:{}),armor:Math.floor(project(0,values(armor),0,30)),health:Math.min(maximum,Number.isFinite(kit.starting_health)?Math.fround(kit.starting_health):20),maxHealth:maximum,hunger:kit.starting_hunger??20,bonuses:bonuses.filter(bonus=>![armor,maxHealth,maxMana].includes(normalize(bonus.attribute))),unknown};
+  const effects=kit.show_starting_effects!==false&&Array.isArray(kit.starting_effects)?kit.starting_effects:[];
+  return {...(mana?{mana}:{}),...(effects.length?{effects}:{}),armor:Math.floor(project(0,values(armor),0,30)),health:Math.min(maximum,Number.isFinite(kit.starting_health)?Math.fround(kit.starting_health):20),maxHealth:maximum,hunger:kit.starting_hunger??20,bonuses:bonuses.filter(bonus=>![armor,maxHealth,maxMana].includes(normalize(bonus.attribute))),unknown};
 }
 function manaPreview(kit,modifiers) {
   const resource=kit.starting_resources?.[manaId];
@@ -87,7 +89,33 @@ function validateMana(kit,value) {
 }
 const number=value=>Math.abs(value)>=1_000_000?value.toExponential(1):String(Number(value.toFixed(2)));
 
+function validateEffects(kit) {
+  if(kit.show_starting_effects!==undefined&&typeof kit.show_starting_effects!=='boolean'){
+    throw issue('Show starting effects must be true or false.',['show_starting_effects']);
+  }
+  const effects=kit.starting_effects;
+  if(effects===undefined)return;
+  if(!Array.isArray(effects)||effects.length>32)throw issue('A kit can have up to 32 starting effects.',['starting_effects']);
+  const seen=new Set();
+  for(const [index,entry] of effects.entries()){
+    const path=['starting_effects',index];
+    if(!object(entry))throw issue('A starting effect must be an object.',path);
+    const {effect,duration,amplifier=0}=entry;
+    if(typeof effect!=='string'||!attributeId.test(effect))throw issue('Enter a valid effect ID.',[...path,'effect']);
+    const id=normalize(effect);
+    if(seen.has(id))throw issue('Each starting effect can only be added once.',[...path,'effect']);
+    seen.add(id);
+    if(duration!==infiniteEffectDuration&&(!Number.isInteger(duration)||duration<1||duration>maxEffectSeconds*20)){
+      throw issue('Effect duration must be 1 to 20,000,000 ticks or -1 for infinite.',[...path,'duration']);
+    }
+    if(!Number.isInteger(amplifier)||amplifier<0||amplifier>maxEffectAmplifier){
+      throw issue('Effect amplifier must be a whole number from 0 to 255.',[...path,'amplifier']);
+    }
+  }
+}
+
 function validate(kit) {
+  validateEffects(kit);
   const {starting_health:health,starting_hunger:hunger,attributes}=kit;
   if(health!==undefined&&(!Number.isFinite(health)||health<1||health>3.4028234663852886e38)){
     throw issue('Starting health must be at least 1 point and within the Minecraft health range.',['starting_health']);
@@ -216,7 +244,7 @@ function setModifier(kit,id,amount,operation) {
   else delete kit.attributes;
 }
 
-const api={manaId,maxMana,setMana,configure,durability,equipmentModifiers,matchesSlot,project,preview,number,purseId,maxHealth,armor,operations,attributeId,normalize,validate,validatePurse,purseCounts,pursePreview,purseBalance,denominations,coinId,coinTotal,splitPurse,setPurseBalance,setCoin,modifier,setModifier};
+const api={infiniteEffectDuration,maxEffectSeconds,maxEffectAmplifier,manaId,maxMana,setMana,configure,durability,equipmentModifiers,matchesSlot,project,preview,number,purseId,maxHealth,armor,operations,attributeId,normalize,validate,validatePurse,purseCounts,pursePreview,purseBalance,denominations,coinId,coinTotal,splitPurse,setPurseBalance,setCoin,modifier,setModifier};
 if(typeof module!=='undefined')module.exports=api;
 else globalThis.HeritageKitStats=api;
 })();

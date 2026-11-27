@@ -1225,7 +1225,8 @@ function render(now){
   }else if(session.phase==='complete'){
     drawWorld(w,h,Infinity,P.packDefaults);
   }
-  if(!partyOpen&&transition.phase==='idle'&&['kit','kit-confirm'].includes(session.phase)){
+  if(!partyOpen&&transition.phase==='idle'&&['kit','kit-confirm'].includes(session.phase)
+      &&!statPanel.element.matches(':hover,:focus-within')){
     const id=['previous-kit','next-kit','next','back','disconnect'].find(id=>activeButtons.has(id)&&buttons.get(id).matches(':hover,:focus-visible'));
     if(id){
       const control=buttons.get(id),name=id==='next'?bundled.translations['screen.kingdomsheritage.policy.merge']:control.getAttribute('aria-label');

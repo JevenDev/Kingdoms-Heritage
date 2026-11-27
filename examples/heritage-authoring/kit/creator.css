@@ -121,9 +121,10 @@
 #kit-stat-builtins > .kit-stat-modifier { flex: 1 1 240px; }
 #kit-stat-builtins .stack { flex-basis: 88px; }
 .kit-stat-modifier .kit-stat-id { flex-basis: 100%; overflow-wrap: anywhere; }
-#kit-stat-attributes .kit-stat-modifier { padding-bottom: 12px; }
+:is(#kit-stat-attributes,#kit-stat-effects) .kit-stat-modifier { padding-bottom: 12px; }
 #kit-stat-add-form { margin-top: 8px; }
 .kit-stat-modifier button, .kit-coin-stepper button { min-height: 34px; }
+#kit-stat-add-effect { margin-top: 8px; }
 .kit-purse-icon {
   width: 22px;
   height: 26px;

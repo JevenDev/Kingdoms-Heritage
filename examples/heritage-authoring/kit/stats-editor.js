@@ -30,7 +30,7 @@ function create(host,{getKit,update}) {
   for(const [field,key] of manaFields)field.addEventListener('change',()=>update(kit=>stats.setMana(kit,key,field.value),field));
   const attributes=$('attributes'),builtins=$('builtins'),coins=$('coins'),add=$('add'),form=$('add-form');
   const name=$('id'),newAmount=$('new-amount'),newOperation=operations($('new-operation'));
-  let customRows=new Map();
+  let customRows=new Map(),effectRows=new Map();
 
   for(const [field,key] of starting){
     field.addEventListener('change',()=>update(kit=>{
@@ -112,13 +112,107 @@ function create(host,{getKit,update}) {
     }
   });
 
+  const effects=$('effects'),showEffects=$('show-effects'),addEffect=$('add-effect'),effectForm=$('effect-form');
+  const effectId=$('effect-id'),effectMode=$('effect-mode'),effectDuration=$('effect-duration'),effectAmplifier=$('effect-amplifier');
+  const defaultEffectSeconds=30;
+
+  function capEffectNumber(field,max) {
+    const cap=()=>{if(field.valueAsNumber>max)field.value=max;};
+    field.addEventListener('input',cap);
+    field.addEventListener('change',cap);
+  }
+  function showDuration(mode,duration,locked=false) {
+    const infinite=mode.value==='infinite';
+    duration.closest('label').hidden=infinite;
+    duration.disabled=locked||infinite;
+  }
+  const durationTicks=(mode,duration)=>mode.value==='infinite'?stats.infiniteEffectDuration:Math.round(duration.valueAsNumber*20);
+  capEffectNumber(effectDuration,stats.maxEffectSeconds);
+  capEffectNumber(effectAmplifier,stats.maxEffectAmplifier);
+  effectMode.addEventListener('change',()=>showDuration(effectMode,effectDuration));
+  const effectChoices=$('effect-choices');
+  showEffects.addEventListener('change',()=>update(kit=>{
+    if(showEffects.checked)delete kit.show_starting_effects;
+    else kit.show_starting_effects=false;
+  },showEffects));
+
+  function setEffect(kit,id,changes) {
+    const entries=kit.starting_effects??[],index=entries.findIndex(entry=>stats.normalize(entry.effect)===id);
+    if(changes===undefined){
+      if(index>=0)entries.splice(index,1);
+    }else {
+      const entry={...entries[index],effect:id,...changes};
+      if(index<0)entries.push(entry);else entries[index]=entry;
+    }
+    if(entries.length)kit.starting_effects=entries;else delete kit.starting_effects;
+  }
+  function effectRow(id,index) {
+    const row=make('div',{className:'kit-stat-modifier'});
+    const heading=make('code',{className:'kit-stat-id'},id);
+    const mode=make('select',{id:'kit-stat-effect-'+index+'-mode'});
+    mode.append(new Option('Timed','timed'),new Option('Infinite','infinite'));
+    const duration=make('input',{id:'kit-stat-effect-'+index+'-duration',type:'number',min:'1',max:String(stats.maxEffectSeconds),step:'1',required:true,value:defaultEffectSeconds});
+    const amplifier=make('input',{id:'kit-stat-effect-'+index+'-amplifier',type:'number',min:'0',max:String(stats.maxEffectAmplifier),step:'1',required:true});
+    capEffectNumber(duration,stats.maxEffectSeconds);
+    capEffectNumber(amplifier,stats.maxEffectAmplifier);
+    const remove=make('button',{id:'kit-stat-effect-'+index+'-remove',type:'button'},'Remove');
+    remove.setAttribute('aria-label','Remove '+id);
+    mode.addEventListener('change',()=>{
+      showDuration(mode,duration);
+      if(!duration.validity.valid)duration.value=defaultEffectSeconds;
+      update(kit=>setEffect(kit,id,{duration:durationTicks(mode,duration)}),mode);
+    });
+    duration.addEventListener('change',()=>update(kit=>setEffect(kit,id,{duration:durationTicks(mode,duration)}),duration));
+    amplifier.addEventListener('change',()=>update(kit=>setEffect(kit,id,{amplifier:amplifier.valueAsNumber}),amplifier));
+    remove.addEventListener('click',()=>{
+      if(update(kit=>setEffect(kit,id),remove))addEffect.querySelector('summary').focus();
+    });
+    row.append(heading,label('Duration',mode),label('Seconds',duration),label('Amplifier',amplifier),remove);
+    return {row,mode,duration,amplifier};
+  }
+  addEffect.addEventListener('toggle',()=>{
+    if(addEffect.open&&!effectChoices.children.length){
+      effectChoices.replaceChildren(...HeritageItemText.effectChoices().map(({id,name})=>new Option(name,id)));
+    }
+  });
+  effectId.addEventListener('input',()=>effectId.setCustomValidity(''));
+  effectForm.addEventListener('submit',event=>{
+    event.preventDefault();
+    const value=effectId.value.trim(),id=stats.normalize(value),entries=getKit().starting_effects??[];
+    const problem=!stats.attributeId.test(value)?'Enter an effect ID such as minecraft:strength.':
+      entries.some(entry=>stats.normalize(entry.effect)===id)?'This effect is already in the kit.':
+      entries.length>=32?'A kit can have up to 32 starting effects.':'';
+    if(problem){effectId.setCustomValidity(problem);effectId.reportValidity();return;}
+    if(update(kit=>setEffect(kit,id,{duration:durationTicks(effectMode,effectDuration),amplifier:effectAmplifier.valueAsNumber}),effectId)){
+      effectsReset();effectRows.get(id)?.mode.focus();
+    }
+  });
+
+  function effectsReset(){
+    effectId.setCustomValidity('');effectForm.reset();showDuration(effectMode,effectDuration);addEffect.open=false;
+  }
+
   function reset() {
-    name.setCustomValidity('');form.reset();add.open=false;
+    name.setCustomValidity('');form.reset();add.open=false;effectsReset();
   }
 
   function render(kit,invalid) {
     if(invalid||kit.enabled===false)kit={};
     for(const [field,key] of starting)field.value=kit[key]??'';
+    showEffects.checked=kit.show_starting_effects!==false;
+    const entries=kit.starting_effects??[],ids=entries.map(entry=>stats.normalize(entry.effect));
+    if(ids.join('\n')!==[...effectRows.keys()].join('\n')){
+      effectRows=new Map(ids.map((id,index)=>[id,effectRow(id,index)]));
+      effects.replaceChildren(...[...effectRows.values()].map(entry=>entry.row));
+    }
+    entries.forEach((entry,index)=>{
+      const {mode,duration,amplifier}=effectRows.get(ids[index]);
+      const infinite=entry.duration===stats.infiniteEffectDuration;
+      mode.value=infinite?'infinite':'timed';
+      if(!infinite)duration.value=entry.duration/20;
+      amplifier.value=entry.amplifier??0;
+      showDuration(mode,duration,mode.disabled);
+    });
     for(const [field,key] of manaFields)field.value=kit.starting_resources?.[stats.manaId]?.[key]??'';
     const counts=stats.purseCounts(kit);
     for(const [coin,{field}] of coinFields)field.value=counts[coin];
@@ -142,6 +236,8 @@ function create(host,{getKit,update}) {
       control.disabled=locked;
       if(control.id)control.setAttribute('aria-invalid',String(control.id===target));
     }
+    showDuration(effectMode,effectDuration,locked);
+    for(const {mode,duration} of effectRows.values())showDuration(mode,duration,locked);
     for(const {field,decrement} of coinFields.values())decrement.disabled=locked||field.value==='0';
     for(const {amount,operation} of vanilla)operation.disabled=locked||amount.value==='';
   }

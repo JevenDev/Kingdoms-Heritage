@@ -203,6 +203,10 @@ function wrap(lines,limit,advance){
 }
 const name=stack=>plain(title(stack));
 const enchantmentChoices=()=>Object.entries(translations).filter(([key])=>/^enchantment\.minecraft\.[a-z_]+$/.test(key)).map(([key,name])=>({id:'minecraft:'+key.slice('enchantment.minecraft.'.length),name}));
-globalThis.HeritageItemText={enchantmentChoices,configure,parse,decode,plain,loreMarkup,parseLoreMarkup,wrapLoreMarkup,title,name,tooltip,wrap,colors};
+const effectChoices=()=>Object.entries(translations).filter(([key])=>/^effect\.minecraft\.[a-z_]+$/.test(key))
+  .map(([key,name])=>({id:'minecraft:'+key.slice('effect.minecraft.'.length),name}));
+const effectName=id=>translations['effect.'+(id.includes(':')?id:'minecraft:'+id).replace(':','.')]??id;
+const effectLevel=level=>translations['enchantment.level.'+level]??String(level);
+globalThis.HeritageItemText={enchantmentChoices,effectChoices,effectName,effectLevel,configure,parse,decode,plain,loreMarkup,parseLoreMarkup,wrapLoreMarkup,title,name,tooltip,wrap,colors};
 if(typeof module!=='undefined')module.exports=globalThis.HeritageItemText;
 })();

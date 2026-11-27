@@ -144,8 +144,11 @@ function hideTooltip(){
   if(tooltip){if(tooltip.matches(':popover-open'))tooltip.hidePopover();tooltip.hidden=true;}
   tooltipState=null;if(tooltipFrame){cancelAnimationFrame(tooltipFrame);tooltipFrame=null;}
 }
-function bindTooltip(node,lines,coins,hud) {
-  const show=(x,y)=>showTooltip(typeof lines==='function'?lines():lines,x,y,node,coins?.(),hud?.());
+function bindTooltip(node,lines,coins,hud,position) {
+  const show=(x,y)=>{
+    if(position)({x,y}=position());
+    showTooltip(typeof lines==='function'?lines():lines,x,y,node,coins?.(),hud?.());
+  };
   node.addEventListener('pointermove',event=>show(event.clientX,event.clientY));
   node.addEventListener('pointerleave',hideTooltip);
   const showAtControl=()=>{const r=node.getBoundingClientRect();show(r.right,r.top);};
@@ -436,7 +439,14 @@ class StatPanel {
     this.kit=kit;if(!this.ready)return;
     const stats=HeritageKitStats.preview(kit),key=JSON.stringify(stats);this.element.hidden=false;if(key===this.key)return;this.key=key;
     const n=HeritageKitStats.number,attribute=id=>T.plain(T.parse({translate:'attribute.name.'+id.replace('minecraft:',''),fallback:id}));
-    const info=stats.bonuses.map(bonus=>attribute(bonus.attribute)+' '+(bonus.amount>=0?'+':'')+n(bonus.amount*((bonus.operation??'add_value')==='add_value'?1:100))+({add_value:'',add_multiplied_base:'% of base',add_multiplied_total:'% of total'}[bonus.operation??'add_value']));
+    const info=[];
+    if(stats.effects?.length){
+      info.push(T.parse('Starting effects',{color:T.colors.gold}),...stats.effects.map(effect=>{
+        const duration=effect.duration===HeritageKitStats.infiniteEffectDuration?'∞':effect.duration/20+' s';
+        return T.parse(T.effectName(effect.effect)+' '+T.effectLevel((effect.amplifier??0)+1)+' · '+duration);
+      }));
+    }
+    info.push(...stats.bonuses.map(bonus=>attribute(bonus.attribute)+' '+(bonus.amount>=0?'+':'')+n(bonus.amount*((bonus.operation??'add_value')==='add_value'?1:100))+({add_value:'',add_multiplied_base:'% of base',add_multiplied_total:'% of total'}[bonus.operation??'add_value'])));
     if(stats.unknown.length)info.push('Mod equipment attributes need an in-game check: '+[...new Set(stats.unknown)].join(', '));
     const rows=[...(info.length?[{kind:'info',value:'',lines:info}]:[]),
       {kind:'armor',value:String(stats.armor),lines:[stats.armor+' armor points'],hud:{kind:'armor',filled:stats.armor,slots:10}},
@@ -452,8 +462,15 @@ class StatPanel {
     for(const row of rows){
       ctx.drawImage(image('stats/'+row.kind+'.png'),row.x,0,9,9);if(row.value)text(ctx,row.value,row.x+12,0,'#fff',true);
       let button=this.buttons.get(row.kind);
-      if(!button){button=document.createElement('button');button.type='button';button.dataset.stat=row.kind;this.buttons.set(row.kind,button);this.element.append(button);bindTooltip(button,()=>button.stat.lines,null,()=>button.stat.hud);}
-      button.stat=row;button.hidden=false;button.setAttribute('aria-label',row.lines.join('. '));button.style.left=row.x/this.width*100+'%';button.style.width=row.width/this.width*100+'%';
+      if(!button){
+        button=document.createElement('button');button.type='button';button.dataset.stat=row.kind;this.buttons.set(row.kind,button);this.element.append(button);
+        const infoPosition=row.kind==='info'?()=>{
+          const bounds=this.element.getBoundingClientRect();
+          return {x:bounds.right,y:bounds.bottom+16*this.scale};
+        }:undefined;
+        bindTooltip(button,()=>button.stat.lines,null,()=>button.stat.hud,infoPosition);
+      }
+      button.stat=row;button.hidden=false;button.setAttribute('aria-label',row.lines.map(line=>Array.isArray(line)?T.plain(line):line).join('. '));button.style.left=row.x/this.width*100+'%';button.style.width=row.width/this.width*100+'%';
     }
     for(const [kind,button] of this.buttons)if(!rows.some(row=>row.kind===kind))button.hidden=true;
     this.resize(this.scale);this.element.hidden=false;

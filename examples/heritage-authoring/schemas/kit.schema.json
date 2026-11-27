@@ -83,6 +83,29 @@
           }
         }
       },
+      "starting_effects": {
+        "type": "array",
+        "maxItems": 32,
+        "description": "Effects applied when players first arrive with this kit.",
+        "items": {
+          "type": "object",
+          "required": ["effect", "duration"],
+          "properties": {
+            "effect": { "type": "string", "pattern": "^(?:[a-z0-9_.-]+:)?[a-z0-9/._-]+$" },
+            "duration": {
+              "type": "integer",
+              "oneOf": [{ "const": -1 }, { "minimum": 1, "maximum": 20000000 }],
+              "description": "Duration in ticks, or -1 for an infinite effect. 20 ticks is one second."
+            },
+            "amplifier": { "type": "integer", "minimum": 0, "maximum": 255, "default": 0, "description": "0 is level I, 1 is level II." }
+          }
+        }
+      },
+      "show_starting_effects": {
+        "type": "boolean",
+        "default": true,
+        "description": "Show the effects and their durations in the kit info tooltip."
+      },
       "starting_health": {
         "type": "number",
         "minimum": 1,
