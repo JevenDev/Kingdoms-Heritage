@@ -29,7 +29,6 @@ import net.minecraft.world.level.levelgen.structure.StructureCheck;
 import net.minecraft.world.level.levelgen.structure.StructureCheckResult;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.levelgen.structure.placement.ConcentricRingsStructurePlacement;
-import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
 import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement;
 import net.minecraft.world.level.storage.LevelResource;
 
@@ -47,6 +46,7 @@ final class StructureSpawnSearch implements AutoCloseable {
     private final CompletableFuture<StructureSearchCursor> candidates;
     private StructureSearchCursor cursor;
     private Iterator<Probe> candidateBatch = java.util.Collections.emptyIterator();
+    private CompletableFuture<List<Candidate>> locating;
     private CompletableFuture<Candidate> probing;
     private Candidate pending;
     private final int candidateLimit = HeritageConfig.STRUCTURE_SEARCH_CANDIDATES.get();
@@ -80,14 +80,14 @@ final class StructureSpawnSearch implements AutoCloseable {
                 placements.computeIfAbsent(placement, key -> new ArrayList<>()).add(holder);
             }
         }
-        var spread = new ArrayList<Group>();
+        var grids = new ArrayList<Group>();
         var concentricGroups = new ArrayList<Group>();
         for (var entry : placements.entrySet()) {
             var value = new Group(entry.getKey(), List.copyOf(entry.getValue()));
-            if (entry.getKey() instanceof RandomSpreadStructurePlacement) spread.add(value);
-            else if (entry.getKey() instanceof ConcentricRingsStructurePlacement) concentricGroups.add(value);
+            if (entry.getKey() instanceof ConcentricRingsStructurePlacement) concentricGroups.add(value);
+            else grids.add(value);
         }
-        if (spread.isEmpty() && concentricGroups.isEmpty()) {
+        if (grids.isEmpty() && concentricGroups.isEmpty()) {
             throw new HeritageException("structure_placement", "No supported structure placements are available for this target in this dimension");
         }
         candidates = CompletableFuture.supplyAsync(() -> {
@@ -103,7 +103,7 @@ final class StructureSpawnSearch implements AutoCloseable {
                 double z = (double) location.getZ() - origin.getZ();
                 return x * x + z * z;
             }));
-            return new StructureSearchCursor(state.getLevelSeed(), origin, initialRadius, radius, spread, rings);
+            return new StructureSearchCursor(state.getLevelSeed(), origin, initialRadius, radius, grids, rings);
         }, WORKERS);
     }
 
@@ -133,15 +133,7 @@ final class StructureSpawnSearch implements AutoCloseable {
         for (int work = 0; work < 128 && System.nanoTime() < deadline; work++) {
             if (pending == null) {
                 if (probing == null) {
-                    if (!candidateBatch.hasNext()) {
-                        if (limited) throw new HeritageException("structure_search_limit", "Checked %s candidate placements without finding a safe structure destination. Choose another location", candidateLimit);
-                        if (exhausted) {
-                            if (rejected) throw new HeritageException("structure_room", "No safe standing room found inside this structure within the search limit");
-                            throw new HeritageException("not_found", "No matching location found within the configured search radius");
-                        }
-                        candidateBatch = probes(deadline).iterator();
-                    }
-                    if (!candidateBatch.hasNext()) continue;
+                    if (!candidateBatch.hasNext() && !prepareBatch()) return false;
                     var batch = candidateBatch;
                     probing = CompletableFuture.supplyAsync(() -> probe(batch), WORKERS);
                     return false;
@@ -174,20 +166,48 @@ final class StructureSpawnSearch implements AutoCloseable {
     public void close() {
         closed = true;
         candidates.cancel(false);
+        if (locating != null) locating.cancel(false);
         if (probing != null) probing.cancel(false);
     }
 
-    private List<Probe> probes(long deadline) {
-        var batch = new ArrayList<Probe>();
-        for (int work = 0; work < 128 && System.nanoTime() < deadline; work++) {
+    private boolean prepareBatch() {
+        if (locating != null) {
+            if (!locating.isDone()) return false;
+            candidateBatch = probes(locating.join()).iterator();
+            locating = null;
+            if (candidateBatch.hasNext()) return true;
+        }
+        if (limited) throw new HeritageException("structure_search_limit", "Checked %s candidate placements without finding a safe structure destination. Choose another location", candidateLimit);
+        if (exhausted) {
+            if (rejected) throw new HeritageException("structure_room", "No safe standing room found inside this structure within the search limit");
+            throw new HeritageException("not_found", "No matching location found within the configured search radius");
+        }
+        locating = CompletableFuture.supplyAsync(this::placements, WORKERS);
+        return false;
+    }
+
+    private List<Candidate> placements() {
+        var batch = new ArrayList<Candidate>();
+        long deadline = System.nanoTime() + 20000000;
+        while (!closed && batch.size() < 64 && System.nanoTime() < deadline) {
             var candidate = cursor.next();
             if (candidate == null) {
                 exhausted = true;
                 break;
             }
+            if (!cursor.includes(candidate)) continue;
+            var placement = candidate.group().placement();
             var pos = candidate.chunk();
-            var location = candidate.group().placement().getLocatePos(pos);
-            if (cursor.includes(candidate) && level.getWorldBorder().isWithinBounds(location)) {
+            if (placement.isStructureChunk(state, pos.x, pos.z)) batch.add(candidate);
+        }
+        return batch;
+    }
+
+    private List<Probe> probes(List<Candidate> candidates) {
+        var batch = new ArrayList<Probe>();
+        for (var candidate : candidates) {
+            var pos = candidate.chunk();
+            if (level.getWorldBorder().isWithinBounds(candidate.group().placement().getLocatePos(pos))) {
                 if (candidatesQueued == candidateLimit) {
                     limited = true;
                     break;
@@ -212,7 +232,6 @@ final class StructureSpawnSearch implements AutoCloseable {
         while (!closed && batch.hasNext() && System.nanoTime() < deadline) {
             var probe = batch.next();
             var candidate = probe.candidate;
-            if (!candidate.group().placement().isStructureChunk(state, candidate.chunk().x, candidate.chunk().z)) continue;
             if (probe.loaded) {
                 if (probe.present) return candidate;
                 continue;

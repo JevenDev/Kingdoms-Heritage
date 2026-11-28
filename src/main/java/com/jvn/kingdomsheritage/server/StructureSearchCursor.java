@@ -13,13 +13,13 @@ import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement
 final class StructureSearchCursor {
     record Group(StructurePlacement placement, List<Holder<Structure>> structures) {}
     record Candidate(Group group, ChunkPos chunk) {}
-    private record Spread(Group group, int centerX, int centerZ, int rings) {}
+    private record Grid(Group group, int spacing, int centerX, int centerZ, int rings) {}
     private final long seed;
     private final BlockPos origin;
     private final int maximumRadius;
     private final List<Group> groups;
     private final List<Candidate> concentric;
-    private final List<Spread> spread = new ArrayList<>();
+    private final List<Grid> grids = new ArrayList<>();
     private int radius;
     private int innerRadius = -1;
     private int concentricIndex;
@@ -42,13 +42,13 @@ final class StructureSearchCursor {
     Candidate next() {
         while (true) {
             if (concentricIndex < concentric.size()) return concentric.get(concentricIndex++);
-            while (ring <= rings && !spread.isEmpty()) {
-                if (group >= spread.size()) {
+            while (ring <= rings && !grids.isEmpty()) {
+                if (group >= grids.size()) {
                     ring++;
                     group = 0;
                     continue;
                 }
-                var value = spread.get(group);
+                var value = grids.get(group);
                 if (ring > value.rings) {
                     group++;
                     continue;
@@ -56,11 +56,12 @@ final class StructureSearchCursor {
                 if (offsets == null) offsets = SpawnResolver.ring(BlockPos.ZERO, ring);
                 if (offsets.hasNext()) {
                     var offset = offsets.next();
-                    var placement = (RandomSpreadStructurePlacement) value.group.placement;
-                    long x = (long) (value.centerX + offset.getX()) * placement.spacing();
-                    long z = (long) (value.centerZ + offset.getZ()) * placement.spacing();
+                    long x = (long) (value.centerX + offset.getX()) * value.spacing;
+                    long z = (long) (value.centerZ + offset.getZ()) * value.spacing;
                     if (x < Integer.MIN_VALUE || x > Integer.MAX_VALUE || z < Integer.MIN_VALUE || z > Integer.MAX_VALUE) continue;
-                    return new Candidate(value.group, placement.getPotentialStructureChunk(seed, (int) x, (int) z));
+                    var chunk = value.group.placement instanceof RandomSpreadStructurePlacement placement
+                            ? placement.getPotentialStructureChunk(seed, (int) x, (int) z) : new ChunkPos((int) x, (int) z);
+                    return new Candidate(value.group, chunk);
                 }
                 offsets = null;
                 group++;
@@ -80,29 +81,29 @@ final class StructureSearchCursor {
     }
 
     private double distance(Candidate candidate) {
-        var offset = candidate.group.placement.getLocatePos(new ChunkPos(0, 0));
-        double x = (long) candidate.chunk.x * 16 + offset.getX() - (double) origin.getX();
-        double z = (long) candidate.chunk.z * 16 + offset.getZ() - (double) origin.getZ();
+        var location = candidate.group.placement.getLocatePos(candidate.chunk);
+        double x = location.getX() - (double) origin.getX();
+        double z = location.getZ() - (double) origin.getZ();
         return x * x + z * z;
     }
 
     private void begin() {
         concentricIndex = ring = group = rings = 0;
         offsets = null;
-        spread.clear();
+        grids.clear();
         for (var value : groups) {
-            var placement = (RandomSpreadStructurePlacement) value.placement;
+            var placement = value.placement;
             var locateOffset = placement.getLocatePos(new ChunkPos(0, 0));
             int x = origin.getX() - locateOffset.getX();
             int z = origin.getZ() - locateOffset.getZ();
-            int spacing = placement.spacing();
+            int spacing = placement instanceof RandomSpreadStructurePlacement random ? random.spacing() : 1;
             int centerX = Math.floorDiv(x >> 4, spacing);
             int centerZ = Math.floorDiv(z >> 4, spacing);
             int count = Math.max(Math.max(centerX - Math.floorDiv((x - radius) >> 4, spacing),
                             Math.floorDiv((x + radius) >> 4, spacing) - centerX),
                     Math.max(centerZ - Math.floorDiv((z - radius) >> 4, spacing),
                             Math.floorDiv((z + radius) >> 4, spacing) - centerZ));
-            spread.add(new Spread(value, centerX, centerZ, count));
+            grids.add(new Grid(value, spacing, centerX, centerZ, count));
             rings = Math.max(rings, count);
         }
     }
