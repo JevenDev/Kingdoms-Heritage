@@ -6,6 +6,7 @@ import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
 import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement;
@@ -37,6 +38,13 @@ final class StructureSearchCursor {
         this.concentric = List.copyOf(concentric);
         radius = Math.min(initialRadius, maximumRadius);
         begin();
+    }
+
+    static int searchableRadius(BlockPos origin, WorldBorder border, int configured) {
+        if (border.getLerpTarget() > border.getSize()) return configured;
+        double dx = Math.max(Math.abs(border.getMinX() - origin.getX()), Math.abs(border.getMaxX() - origin.getX()));
+        double dz = Math.max(Math.abs(border.getMinZ() - origin.getZ()), Math.abs(border.getMaxZ() - origin.getZ()));
+        return (int) Math.min(configured, Math.ceil(Math.hypot(dx, dz)));
     }
 
     Candidate next() {

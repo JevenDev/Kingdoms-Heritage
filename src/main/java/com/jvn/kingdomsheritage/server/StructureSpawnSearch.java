@@ -33,6 +33,7 @@ import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement
 import net.minecraft.world.level.storage.LevelResource;
 
 final class StructureSpawnSearch implements AutoCloseable {
+    private record Placements(List<Candidate> candidates, boolean exhausted) {}
     private record Probe(Candidate candidate, boolean loaded, boolean present) {}
     private static final ExecutorService WORKERS = Executors.newFixedThreadPool(2, task -> {
         var thread = new Thread(task, "heritage-structure-search");
@@ -46,12 +47,13 @@ final class StructureSpawnSearch implements AutoCloseable {
     private final CompletableFuture<StructureSearchCursor> candidates;
     private StructureSearchCursor cursor;
     private Iterator<Probe> candidateBatch = java.util.Collections.emptyIterator();
-    private CompletableFuture<List<Candidate>> locating;
+    private Iterator<Candidate> placements = java.util.Collections.emptyIterator();
+    private CompletableFuture<Placements> locating;
     private CompletableFuture<Candidate> probing;
     private Candidate pending;
     private Iterator<StructureStart> starts = java.util.Collections.emptyIterator();
     private final int candidateLimit = HeritageConfig.STRUCTURE_SEARCH_CANDIDATES.get();
-    private int candidatesQueued;
+    private long candidatesQueued;
     private boolean limited;
     private boolean exhausted;
     private boolean rejected;
@@ -64,7 +66,7 @@ final class StructureSpawnSearch implements AutoCloseable {
         if (!level.getServer().getWorldData().worldGenOptions().generateStructures()) {
             throw new HeritageException("structures_disabled", "Structure generation is disabled in this world");
         }
-        int radius = SpawnResolver.searchRadius(definition);
+        int radius = StructureSearchCursor.searchableRadius(origin, level.getWorldBorder(), SpawnResolver.searchRadius(definition));
         int initialRadius = Math.min(radius, HeritageConfig.SEARCH_RADIUS.get());
         var source = level.getChunkSource();
         var generator = source.getGenerator();
@@ -138,7 +140,7 @@ final class StructureSpawnSearch implements AutoCloseable {
             }
             if (pending == null) {
                 if (probing == null) {
-                    if (!candidateBatch.hasNext() && !prepareBatch()) return false;
+                    if (!candidateBatch.hasNext() && !prepareBatch(deadline)) return false;
                     var batch = candidateBatch;
                     probing = CompletableFuture.supplyAsync(() -> probe(batch), WORKERS);
                     return false;
@@ -171,45 +173,46 @@ final class StructureSpawnSearch implements AutoCloseable {
         if (probing != null) probing.cancel(false);
     }
 
-    private boolean prepareBatch() {
-        if (locating != null) {
-            if (!locating.isDone()) return false;
-            candidateBatch = probes(locating.join()).iterator();
-            locating = null;
-            if (candidateBatch.hasNext()) return true;
-        }
+    private boolean prepareBatch(long deadline) {
         if (limited) throw new HeritageException("structure_search_limit", "Checked %s candidate placements without finding a safe structure destination. Choose another location", candidateLimit);
-        if (exhausted) {
-            if (rejected) throw new HeritageException("structure_room", "No safe standing room found inside this structure within the search limit");
-            throw new HeritageException("not_found", "No matching location found within the configured search radius");
+        if (!placements.hasNext()) {
+            if (exhausted) {
+                if (rejected) throw new HeritageException("structure_room", "No safe standing room found inside this structure within the search limit");
+                throw new HeritageException("not_found", "No matching location found within the configured search radius");
+            }
+            if (locating == null) locating = CompletableFuture.supplyAsync(this::placements, WORKERS);
+            if (!locating.isDone()) return false;
+            var batch = locating.join();
+            placements = batch.candidates().iterator();
+            exhausted = batch.exhausted();
+            // overlap one placement batch with presence checks, without requesting more chunks
+            locating = exhausted ? null : CompletableFuture.supplyAsync(this::placements, WORKERS);
         }
-        locating = CompletableFuture.supplyAsync(this::placements, WORKERS);
-        return false;
+        candidateBatch = probes(deadline).iterator();
+        return candidateBatch.hasNext();
     }
 
-    private List<Candidate> placements() {
+    private Placements placements() {
         var batch = new ArrayList<Candidate>();
         long deadline = System.nanoTime() + 20000000;
-        while (!closed && batch.size() < 64 && System.nanoTime() < deadline) {
+        while (!closed && batch.size() < 128 && System.nanoTime() < deadline) {
             var candidate = cursor.next();
-            if (candidate == null) {
-                exhausted = true;
-                break;
-            }
+            if (candidate == null) return new Placements(batch, true);
             if (!cursor.includes(candidate)) continue;
             var placement = candidate.group().placement();
             var pos = candidate.chunk();
             if (placement.isStructureChunk(state, pos.x, pos.z)) batch.add(candidate);
         }
-        return batch;
+        return new Placements(batch, false);
     }
 
-    private List<Probe> probes(List<Candidate> candidates) {
+    private List<Probe> probes(long deadline) {
         var batch = new ArrayList<Probe>();
-        for (var candidate : candidates) {
+        while (placements.hasNext() && System.nanoTime() < deadline) {
+            var candidate = placements.next();
             var pos = candidate.chunk();
             if (level.getWorldBorder().isWithinBounds(candidate.group().placement().getLocatePos(pos))) {
-                if (candidatesQueued == candidateLimit) {
+                if (candidateLimit > 0 && candidatesQueued >= candidateLimit) {
                     limited = true;
                     break;
                 }

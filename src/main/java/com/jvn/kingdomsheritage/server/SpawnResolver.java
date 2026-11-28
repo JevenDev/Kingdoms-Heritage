@@ -112,7 +112,8 @@ public final class SpawnResolver {
             try {
                 checkTimeout(start);
                 if (!located) {
-                    if (!locate(start + 4000000)) return false;
+                    long slice = definition.kind() == SpawnDefinition.Kind.STRUCTURE ? 1_000_000 : 4_000_000;
+                    if (!locate(start + slice)) return false;
                     located = true;
                     if (destination != null) return true;
                 }

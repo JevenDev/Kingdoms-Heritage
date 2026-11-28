@@ -18,7 +18,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.TagKey;
 import net.minecraft.util.Mth;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
@@ -75,12 +74,11 @@ final class StructureSpawnResolver {
         private final int radius;
         private final StructureSpawnSearch locator;
         private final Set<StructurePiece> matching = new HashSet<>();
-        private final Set<Long> visitedChunks = new HashSet<>();
         private List<StructurePiece> pieces;
         private StructurePiece piece;
-        private int pass;
+        private boolean preferred;
+        private boolean centers = true;
         private int pieceIndex;
-        private int remaining = 262144;
         private int minX, maxX, minZ, maxZ, minY, maxY, centerX, centerZ, xi, zi, y;
         private BlockPos result;
 
@@ -91,7 +89,7 @@ final class StructureSpawnResolver {
             this.origin = origin;
             radius = SpawnResolver.searchRadius(definition);
             locator = new StructureSpawnSearch(level, definition, origin, chunks);
-            pass = definition.piece() == null ? 1 : 0;
+            preferred = definition.piece() != null;
         }
 
         BlockPos result() { return result; }
@@ -104,53 +102,50 @@ final class StructureSpawnResolver {
                 pieces = locator.result().getPieces();
             }
             for (int work = 0; work < 512 && System.nanoTime() < deadline; work++) {
-                if (remaining <= 0 || piece == null && pieceIndex >= pieces.size()) {
-                    if (pass == 1) {
-                        locator.next();
-                        chunks.close();
-                        pieces = null;
-                        piece = null;
-                        pieceIndex = 0;
-                        remaining = 262144;
-                        pass = definition.piece() == null ? 1 : 0;
-                        matching.clear();
-                        visitedChunks.clear();
-                        return false;
-                    }
-                    pass = 1;
-                    pieceIndex = 0;
-                    piece = null;
-                    remaining = 262144;
-                    visitedChunks.clear();
-                    continue;
-                }
                 if (piece == null) {
+                    if (pieceIndex == pieces.size()) {
+                        pieceIndex = 0;
+                        if (centers && (!preferred || !matching.isEmpty())) {
+                            centers = false;
+                        } else if (preferred) {
+                            preferred = false;
+                            centers = true;
+                        } else {
+                            locator.next();
+                            chunks.close();
+                            pieces = null;
+                            matching.clear();
+                            preferred = definition.piece() != null;
+                            centers = true;
+                            return false;
+                        }
+                        continue;
+                    }
                     var next = pieces.get(pieceIndex++);
-                    if (pass == 0) {
-                        if (!matches(level, next, definition.piece())) continue;
-                        matching.add(next);
-                    } else if (matching.contains(next)) continue;
+                    if (preferred && centers && matches(level, next, definition.piece())) matching.add(next);
+                    if (preferred != matching.contains(next)) continue;
                     begin(next);
-                    if (minX > maxX || minZ > maxZ || minY > maxY) {
+                    if (minX > maxX || minZ > maxZ || minY > maxY || !SpawnResolver.withinRadius(
+                            Mth.clamp(origin.getX(), minX, maxX) - (long) origin.getX(),
+                            Mth.clamp(origin.getZ(), minZ, maxZ) - (long) origin.getZ(), radius)) {
                         piece = null;
                         continue;
+                    }
+                    if (!centers) {
+                        advanceColumn();
+                        if (piece == null) continue;
                     }
                 }
                 int x = centerX + offset(xi);
                 int z = centerZ + offset(zi);
                 BlockPos position = new BlockPos(x, y, z);
                 if (y == minY) {
-                    long key = ChunkPos.asLong(x >> 4, z >> 4);
-                    if (!SpawnResolver.withinRadius(x - (long) origin.getX(), z - (long) origin.getZ(), radius)
-                            || !visitedChunks.contains(key) && visitedChunks.size() >= 64) {
-                        remaining--;
+                    if (!SpawnResolver.withinRadius(x - (long) origin.getX(), z - (long) origin.getZ(), radius)) {
                         advanceColumn();
                         continue;
                     }
                     if (!chunks.prepare(position)) return false;
-                    visitedChunks.add(key);
                 }
-                remaining--;
                 if (level.getBlockState(position.below()).isFaceSturdy(level, position.below(), Direction.UP)
                         && SpawnResolver.safe(level, position)) {
                     result = position;
@@ -180,6 +175,10 @@ final class StructureSpawnResolver {
         }
 
         private void advanceColumn() {
+            if (centers) {
+                piece = null;
+                return;
+            }
             y = minY;
             if (++zi > maxZ - minZ) {
                 zi = 0;
