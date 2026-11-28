@@ -1,8 +1,11 @@
 package com.jvn.kingdomsheritage.server;
 
 import com.jvn.kingdomsheritage.HeritageConfig;
+import com.jvn.kingdomsheritage.compat.LimitedStructuresCompat;
 import com.jvn.kingdomsheritage.data.HeritageException;
 import com.jvn.kingdomsheritage.data.SpawnDefinition;
+import com.jvn.kingdomsheritage.mixin.LevelStructureCheck;
+import com.jvn.kingdomsheritage.mixin.StoredStructureStarts;
 import com.jvn.kingdomsheritage.server.StructureSearchCursor.Candidate;
 import com.jvn.kingdomsheritage.server.StructureSearchCursor.Group;
 import java.nio.file.Files;
@@ -11,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -42,6 +46,9 @@ final class StructureSpawnSearch implements AutoCloseable {
     });
     private final ServerLevel level;
     private final SpawnChunks chunks;
+    private final Set<Structure> existingOnly;
+    private final int placementBatchSize;
+    private final StoredStructureStarts liveStarts;
     private final Supplier<StructureCheck> presenceChecks;
     private final ChunkGeneratorStructureState state;
     private final CompletableFuture<StructureSearchCursor> candidates;
@@ -78,7 +85,11 @@ final class StructureSpawnSearch implements AutoCloseable {
                 generator.getBiomeSource(), level.getSeed(), level.getServer().getFixerUpper());
         state = source.getGeneratorState();
         var placements = new LinkedHashMap<StructurePlacement, List<Holder<Structure>>>();
-        for (var holder : StructureSpawnResolver.targets(level, definition)) {
+        var targets = StructureSpawnResolver.targets(level, definition);
+        existingOnly = scanner instanceof IOWorker ? LimitedStructuresCompat.existingOnly(level, targets) : Set.of();
+        placementBatchSize = candidateLimit == 0 && existingOnly.size() == targets.size() ? 512 : 128;
+        liveStarts = (StoredStructureStarts) ((LevelStructureCheck) level).kingdomsheritage$structureCheck();
+        for (var holder : targets) {
             for (var placement : state.getPlacementsForStructure(holder)) {
                 placements.computeIfAbsent(placement, key -> new ArrayList<>()).add(holder);
             }
@@ -195,7 +206,7 @@ final class StructureSpawnSearch implements AutoCloseable {
     private Placements placements() {
         var batch = new ArrayList<Candidate>();
         long deadline = System.nanoTime() + 20000000;
-        while (!closed && batch.size() < 128 && System.nanoTime() < deadline) {
+        while (!closed && batch.size() < placementBatchSize && System.nanoTime() < deadline) {
             var candidate = cursor.next();
             if (candidate == null) return new Placements(batch, true);
             if (!cursor.includes(candidate)) continue;
@@ -219,6 +230,15 @@ final class StructureSpawnSearch implements AutoCloseable {
                 candidatesQueued++;
                 var holder = level.getChunkSource().chunkMap.getVisibleChunkIfPresent(pos.toLong());
                 var loaded = holder == null ? null : holder.getChunkIfPresent(ChunkStatus.STRUCTURE_STARTS);
+                if (loaded == null) {
+                    // starts can leave the visible chunk map before their region has been written
+                    var known = liveStarts.kingdomsheritage$knownStarts().get(pos.toLong());
+                    if (known != null) {
+                        boolean present = candidate.group().structures().stream().anyMatch(target -> known.containsKey(target.value()));
+                        batch.add(new Probe(candidate, true, present));
+                        continue;
+                    }
+                }
                 boolean present = loaded != null && candidate.group().structures().stream().anyMatch(target -> {
                     var start = loaded.getStartForStructure(target.value());
                     return start != null && start.isValid();
@@ -242,8 +262,12 @@ final class StructureSpawnSearch implements AutoCloseable {
             }
             for (var target : candidate.group().structures()) {
                 if (closed) return null;
-                if (presenceCheck.checkStart(candidate.chunk(), target.value(), candidate.group().placement(), false)
-                        != StructureCheckResult.START_NOT_PRESENT) return candidate;
+                var pos = candidate.chunk();
+                // capped targets can still have saved starts, including ones outside the initial radius
+                var result = existingOnly.contains(target.value())
+                        ? ((StoredStructureStarts) presenceCheck).kingdomsheritage$readStarts(pos, target.value(), false, pos.toLong())
+                        : presenceCheck.checkStart(pos, target.value(), candidate.group().placement(), false);
+                if (result != null && result != StructureCheckResult.START_NOT_PRESENT) return candidate;
             }
         }
         return null;
