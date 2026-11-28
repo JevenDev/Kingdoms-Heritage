@@ -316,7 +316,7 @@ public final class SelectionManager {
                 return;
             }
             var destination = search.destination();
-            if (!SpawnResolver.safe(destination.level(), destination.position())) {
+            if (!search.validLanding(destination.position())) {
                 throw new HeritageException("changed", "The destination changed during preparation. Please try again");
             }
             if (session.phase() == SelectionSession.Phase.SEARCHING) {

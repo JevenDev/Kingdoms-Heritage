@@ -49,6 +49,7 @@ final class StructureSpawnSearch implements AutoCloseable {
     private CompletableFuture<List<Candidate>> locating;
     private CompletableFuture<Candidate> probing;
     private Candidate pending;
+    private Iterator<StructureStart> starts = java.util.Collections.emptyIterator();
     private final int candidateLimit = HeritageConfig.STRUCTURE_SEARCH_CANDIDATES.get();
     private int candidatesQueued;
     private boolean limited;
@@ -131,6 +132,10 @@ final class StructureSpawnSearch implements AutoCloseable {
             cursor = candidates.join();
         }
         for (int work = 0; work < 128 && System.nanoTime() < deadline; work++) {
+            if (starts.hasNext()) {
+                result = starts.next();
+                return true;
+            }
             if (pending == null) {
                 if (probing == null) {
                     if (!candidateBatch.hasNext() && !prepareBatch()) return false;
@@ -152,12 +157,8 @@ final class StructureSpawnSearch implements AutoCloseable {
             var chunk = chunks.structure(candidate.chunk());
             if (chunk == null) return false;
             pending = null;
-            for (var holder : candidate.group().structures()) {
-                var start = chunk.getStartForStructure(holder.value());
-                if (start == null || !start.isValid()) continue;
-                result = start;
-                return true;
-            }
+            starts = candidate.group().structures().stream().map(holder -> chunk.getStartForStructure(holder.value()))
+                    .filter(start -> start != null && start.isValid()).toList().iterator();
         }
         return false;
     }

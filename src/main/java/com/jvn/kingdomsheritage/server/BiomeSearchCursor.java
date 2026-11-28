@@ -29,12 +29,8 @@ final class BiomeSearchCursor extends AbstractIterator<BlockPos> {
     private static Iterator<BlockPos> grid(int radius, int spacing) {
         var positions = BlockPos.spiralAround(BlockPos.ZERO, radius / spacing, Direction.EAST, Direction.SOUTH);
         var inside = Iterators.filter(positions.iterator(), pos ->
-                withinRadius((long) pos.getX() * spacing, (long) pos.getZ() * spacing, radius));
+                SpawnResolver.withinRadius((long) pos.getX() * spacing, (long) pos.getZ() * spacing, radius));
         return Iterators.transform(inside, pos -> pos.multiply(spacing));
-    }
-
-    static boolean withinRadius(long dx, long dz, int radius) {
-        return dx * dx + dz * dz <= (long) radius * radius;
     }
 
     @Override

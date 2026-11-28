@@ -71,6 +71,8 @@ final class StructureSpawnResolver {
         private final ServerLevel level;
         private final SpawnDefinition definition;
         private final SpawnChunks chunks;
+        private final BlockPos origin;
+        private final int radius;
         private final StructureSpawnSearch locator;
         private final Set<StructurePiece> matching = new HashSet<>();
         private final Set<Long> visitedChunks = new HashSet<>();
@@ -86,6 +88,8 @@ final class StructureSpawnResolver {
             this.level = level;
             this.definition = definition;
             this.chunks = chunks;
+            this.origin = origin;
+            radius = SpawnResolver.searchRadius(definition);
             locator = new StructureSpawnSearch(level, definition, origin, chunks);
             pass = definition.piece() == null ? 1 : 0;
         }
@@ -134,14 +138,18 @@ final class StructureSpawnResolver {
                 }
                 int x = centerX + offset(xi);
                 int z = centerZ + offset(zi);
-                long key = ChunkPos.asLong(x >> 4, z >> 4);
-                if (!visitedChunks.contains(key) && visitedChunks.size() >= 64) {
-                    advanceColumn();
-                    continue;
-                }
-                visitedChunks.add(key);
                 BlockPos position = new BlockPos(x, y, z);
-                if (!chunks.prepare(position)) return false;
+                if (y == minY) {
+                    long key = ChunkPos.asLong(x >> 4, z >> 4);
+                    if (!SpawnResolver.withinRadius(x - (long) origin.getX(), z - (long) origin.getZ(), radius)
+                            || !visitedChunks.contains(key) && visitedChunks.size() >= 64) {
+                        remaining--;
+                        advanceColumn();
+                        continue;
+                    }
+                    if (!chunks.prepare(position)) return false;
+                    visitedChunks.add(key);
+                }
                 remaining--;
                 if (level.getBlockState(position.below()).isFaceSturdy(level, position.below(), Direction.UP)
                         && SpawnResolver.safe(level, position)) {
@@ -159,12 +167,12 @@ final class StructureSpawnResolver {
         private void begin(StructurePiece next) {
             piece = next;
             var box = piece.getBoundingBox();
-            minX = Math.max(box.minX(), Mth.ceil(level.getWorldBorder().getMinX()));
-            maxX = Math.min(box.maxX(), Mth.floor(level.getWorldBorder().getMaxX()) - 1);
-            minZ = Math.max(box.minZ(), Mth.ceil(level.getWorldBorder().getMinZ()));
-            maxZ = Math.min(box.maxZ(), Mth.floor(level.getWorldBorder().getMaxZ()) - 1);
+            minX = Math.max(box.minX(), Math.max(origin.getX() - radius, Mth.ceil(level.getWorldBorder().getMinX() - 0.2)));
+            maxX = Math.min(box.maxX(), Math.min(origin.getX() + radius, Mth.floor(level.getWorldBorder().getMaxX() - 0.8)));
+            minZ = Math.max(box.minZ(), Math.max(origin.getZ() - radius, Mth.ceil(level.getWorldBorder().getMinZ() - 0.2)));
+            maxZ = Math.min(box.maxZ(), Math.min(origin.getZ() + radius, Mth.floor(level.getWorldBorder().getMaxZ() - 0.8)));
             minY = Math.max(box.minY(), level.getMinBuildHeight() + 1);
-            maxY = Math.min(box.getYSpan() <= 2 ? box.maxY() + 1 : box.maxY() - 1, level.getMaxBuildHeight() - 3);
+            maxY = Math.min(box.getYSpan() <= 2 ? box.maxY() + 1 : box.maxY() - 1, level.getMaxBuildHeight() - 2);
             centerX = minX + (maxX - minX) / 2;
             centerZ = minZ + (maxZ - minZ) / 2;
             xi = zi = 0;
@@ -172,7 +180,6 @@ final class StructureSpawnResolver {
         }
 
         private void advanceColumn() {
-            remaining--;
             y = minY;
             if (++zi > maxZ - minZ) {
                 zi = 0;

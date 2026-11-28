@@ -3,13 +3,34 @@ package com.jvn.kingdomsheritage.server;
 import java.util.HashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.QuartPos;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.border.WorldBorder;
 
 public final class SpawnSearchChecks {
     public static void main(String[] args) {
+        checkRandomBorder();
         for (int radius : new int[]{16, 31, 32, 35, 257}) {
             checkBroadGrid(radius);
             checkBiomeCells(new BlockPos(-19, 64, 2), radius);
         }
+    }
+
+    private static void checkRandomBorder() {
+        var origin = new BlockPos(-18, 65, 21);
+        var border = new WorldBorder();
+        border.setCenter(-17.25, 22.5);
+        border.setSize(4);
+        var random = RandomSource.create(431);
+        var positions = new HashSet<BlockPos>();
+        for (int i = 0; i < 256; i++) {
+            var pos = SpawnResolver.randomColumn(origin, 2000, border, random);
+            if (!border.isWithinBounds(pos.getX() + 0.2, pos.getZ() + 0.2)
+                    || !border.isWithinBounds(pos.getX() + 0.8, pos.getZ() + 0.8)) {
+                throw new AssertionError("Sample outside the playable border " + pos);
+            }
+            positions.add(pos);
+        }
+        if (positions.size() != 9) throw new AssertionError("Incomplete border coverage " + positions);
     }
 
     private static void checkBroadGrid(int radius) {

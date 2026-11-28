@@ -20,8 +20,10 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.phys.AABB;
@@ -84,17 +86,22 @@ public final class SpawnResolver {
             return chunks.prepare(destination.position(), PARTY_RADIUS + (biomes == null ? 1 : 2));
         }
 
-        private boolean withinBiomeRadius(BlockPos position) {
-            return definition.kind() != SpawnDefinition.Kind.BIOME || BiomeSearchCursor.withinRadius(
-                    (long) position.getX() - origin.getX(), (long) position.getZ() - origin.getZ(), cacheKey.radius());
+        private boolean withinSearchRadius(BlockPos position) {
+            return switch (definition.kind()) {
+                case BIOME, STRUCTURE, RANDOM -> withinRadius((long) position.getX() - origin.getX(),
+                        (long) position.getZ() - origin.getZ(), cacheKey.radius());
+                default -> true;
+            };
+        }
+
+        boolean validLanding(BlockPos position) {
+            return withinSearchRadius(position) && safe(level, position) && (biomes == null || biomes.contains(level.getBiome(position)));
         }
 
         Destination partyArrival(List<BlockPos> assigned) {
             if (assigned.isEmpty()) return destination;
             Predicate<BlockPos> safeArrival = candidate ->
-                    withinBiomeRadius(candidate) && level.hasChunksAt(candidate.offset(-1, 0, -1), candidate.offset(1, 0, 1))
-                            && safe(level, candidate)
-                            && (biomes == null || biomes.contains(level.getBiome(candidate)));
+                    level.hasChunksAt(candidate.offset(-1, 0, -1), candidate.offset(1, 0, 1)) && validLanding(candidate);
             Predicate<BlockPos> inside = structure == null ? null : candidate -> StructureSpawnResolver.contains(structure, candidate);
             return new Destination(level, partyPosition(destination.position(), assigned, safeArrival, inside));
         }
@@ -112,11 +119,8 @@ public final class SpawnResolver {
                 for (int count = 0; count < 8 && System.nanoTime() - start < 4000000; count++) {
                     if (pendingColumn == null) {
                         if (definition.kind() == SpawnDefinition.Kind.RANDOM) {
-                            if (attempts++ >= 96) throw new HeritageException("random", "No safe random location found. Please try again or choose another location");
-                            int radius = definition.randomRadius() == 0 ? HeritageConfig.RANDOM_RADIUS.get() : definition.randomRadius();
-                            double angle = level.random.nextDouble() * Math.PI * 2;
-                            double distance = Math.sqrt(level.random.nextDouble()) * radius;
-                            pendingColumn = origin.offset((int) (Math.cos(angle) * distance), 0, (int) (Math.sin(angle) * distance));
+                            if (attempts >= 96) throw new HeritageException("random", "No safe random location found. Please try again or choose another location");
+                            pendingColumn = randomColumn(origin, cacheKey.radius(), level.getWorldBorder(), level.random);
                         } else {
                             if (!columns.hasNext()) {
                                 if (biomeSearch == null) throw new HeritageException("ground", "No safe ground found at this location. Choose another location or ask an administrator to check its terrain");
@@ -127,11 +131,12 @@ public final class SpawnResolver {
                             pendingColumn = columns.next();
                         }
                     }
-                    if (!withinBiomeRadius(pendingColumn) || !level.getWorldBorder().isWithinBounds(pendingColumn)) {
+                    if (!withinSearchRadius(pendingColumn) || !level.getWorldBorder().isWithinBounds(pendingColumn.getX() + 0.5, pendingColumn.getZ() + 0.5)) {
                         pendingColumn = null;
                         continue;
                     }
                     if (!chunks.prepare(pendingColumn, biomes == null ? 1 : 2)) return false;
+                    if (definition.kind() == SpawnDefinition.Kind.RANDOM) attempts++;
                     var position = ground(level, pendingColumn, biomes);
                     pendingColumn = null;
                     if (position.isPresent()) {
@@ -170,10 +175,17 @@ public final class SpawnResolver {
             if (cached != null) {
                 var position = cached.position();
                 if (!chunks.prepare(position, biomes == null ? 1 : 2)) return false;
-                if (safe(level, position) && (biomes == null || biomes.contains(level.getBiome(position)))) {
-                    structure = cached.structure();
-                    destination = new Destination(level, position);
-                    return true;
+                if (validLanding(position)) {
+                    var previous = cached.structure();
+                    if (previous != null) {
+                        var chunk = chunks.structure(previous.getChunkPos());
+                        if (chunk == null) return false;
+                        structure = chunk.getStartForStructure(previous.getStructure());
+                    }
+                    if (previous == null || structure != null && StructureSpawnResolver.contains(structure, position)) {
+                        destination = new Destination(level, position);
+                        return true;
+                    }
                 }
                 CACHE.remove(cacheKey);
                 cached = null;
@@ -217,7 +229,26 @@ public final class SpawnResolver {
         }
     }
 
+    static boolean withinRadius(long dx, long dz, int radius) {
+        return dx * dx + dz * dz <= (long) radius * radius;
+    }
+
+    static BlockPos randomColumn(BlockPos origin, int radius, WorldBorder border, RandomSource random) {
+        int minX = Math.max(origin.getX() - radius, Mth.ceil(border.getMinX() - 0.2));
+        int maxX = Math.min(origin.getX() + radius, Mth.floor(border.getMaxX() - 0.8));
+        int minZ = Math.max(origin.getZ() - radius, Mth.ceil(border.getMinZ() - 0.2));
+        int maxZ = Math.min(origin.getZ() + radius, Mth.floor(border.getMaxZ() - 0.8));
+        if (minX > maxX || minZ > maxZ || !withinRadius(Mth.clamp(origin.getX(), minX, maxX) - (long) origin.getX(),
+                Mth.clamp(origin.getZ(), minZ, maxZ) - (long) origin.getZ(), radius)) {
+            throw new HeritageException("random", "No safe random location found. Please try again or choose another location");
+        }
+        return new BlockPos(random.nextIntBetweenInclusive(minX, maxX), origin.getY(), random.nextIntBetweenInclusive(minZ, maxZ));
+    }
+
     static int searchRadius(SpawnDefinition definition) {
+        if (definition.kind() == SpawnDefinition.Kind.RANDOM) {
+            return definition.randomRadius() == 0 ? HeritageConfig.RANDOM_RADIUS.get() : definition.randomRadius();
+        }
         if (definition.searchRadius() != 0) return definition.searchRadius();
         return switch (definition.kind()) {
             case STRUCTURE -> Math.max(HeritageConfig.SEARCH_RADIUS.get(), HeritageConfig.STRUCTURE_SEARCH_RADIUS.get());

@@ -102,7 +102,7 @@ final class BiomeSpawnSearch implements AutoCloseable {
             var pos = holder.getPos();
             int x = Mth.clamp(origin.getX(), pos.getMinBlockX() - 2, pos.getMaxBlockX() + 2);
             int z = Mth.clamp(origin.getZ(), pos.getMinBlockZ() - 2, pos.getMaxBlockZ() + 2);
-            if (!BiomeSearchCursor.withinRadius(x - (long) origin.getX(), z - (long) origin.getZ(), radius)) continue;
+            if (!SpawnResolver.withinRadius(x - (long) origin.getX(), z - (long) origin.getZ(), radius)) continue;
             var chunk = holder.getChunkIfPresent(ChunkStatus.BIOMES);
             if (chunk != null && Arrays.stream(chunk.getSections()).anyMatch(section -> section.getBiomes().maybeHas(targets::contains))) {
                 loaded.add(pos);
