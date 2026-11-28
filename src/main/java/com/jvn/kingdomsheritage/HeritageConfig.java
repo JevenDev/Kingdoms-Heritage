@@ -32,6 +32,7 @@ public final class HeritageConfig {
     public static final ModConfigSpec.IntValue STRUCTURE_SEARCH_CANDIDATES;
     public static final ModConfigSpec.IntValue STRUCTURE_SEARCH_TIMEOUT;
     public static final ModConfigSpec.IntValue BIOME_SEARCH_RADIUS;
+    public static final ModConfigSpec.IntValue BIOME_SEARCH_TIMEOUT;
     public static final ModConfigSpec.ConfigValue<List<? extends String>> SCREEN_ORDER;
     public static final ModConfigSpec.ConfigValue<List<? extends String>> DISABLED_SCREENS;
 
@@ -47,6 +48,8 @@ public final class HeritageConfig {
                 .defineInRange("structureSearchTimeoutSeconds", 60, 1, 600);
         BIOME_SEARCH_RADIUS = builder.comment("Maximum radius for biome searches without an explicit search_radius.")
                 .defineInRange("biomeSearchRadius", 100000, 256, 1000000);
+        BIOME_SEARCH_TIMEOUT = builder.comment("Maximum seconds to locate a biome and verify safe ground, including chunk loading. Set to 0 for no timeout.")
+                .defineInRange("biomeSearchTimeoutSeconds", 180, 0, 3600);
         INVENTORY_POLICY = builder.comment("PRESERVE keeps existing gear and drops any kit items that do not fit at arrival. REPLACE clears existing gear before giving the kit.")
                 .defineEnum("inventoryPolicy", InventoryPolicy.PRESERVE);
         STARTER_KITS_ENABLED = builder.comment("Whether to let players choose and receive starter kits. When disabled, only the starting location is chosen, including after /heritage reset.")

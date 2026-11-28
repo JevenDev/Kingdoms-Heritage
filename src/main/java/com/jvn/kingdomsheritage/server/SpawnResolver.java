@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderSet;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -18,6 +19,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.TagKey;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
@@ -46,8 +49,9 @@ public final class SpawnResolver {
         private final BlockPos origin;
         private final CacheKey cacheKey;
         private final SpawnChunks chunks;
-        private final long structureDeadline;
-        private Iterator<BlockPos> columns;
+        private final HolderSet<Biome> biomes;
+        private long deadline;
+        private Iterator<? extends BlockPos> columns;
         private BlockPos pendingColumn;
         private Located cached;
         private StructureStart structure;
@@ -64,9 +68,8 @@ public final class SpawnResolver {
             this.original = original;
             level = player.server.getLevel(ResourceKey.create(Registries.DIMENSION, this.definition.dimension()));
             if (level == null) throw new HeritageException("dimension", "Dimension is unavailable: %s", this.definition.dimension().toString());
+            biomes = this.definition.kind() == SpawnDefinition.Kind.BIOME ? validateBiome(level, this.definition) : null;
             chunks = new SpawnChunks(level);
-            structureDeadline = this.definition.kind() == SpawnDefinition.Kind.STRUCTURE
-                    ? System.nanoTime() + TimeUnit.SECONDS.toNanos(HeritageConfig.STRUCTURE_SEARCH_TIMEOUT.get()) : 0;
             origin = level.getSharedSpawnPos();
             cacheKey = new CacheKey(level, this.definition.kind(), this.definition.target(), this.definition.targetTag(),
                     this.definition.piece(), origin, searchRadius(this.definition));
@@ -78,7 +81,7 @@ public final class SpawnResolver {
         public String stage() { return located ? "checking" : "searching"; }
 
         boolean preparePartyArrival() {
-            return structure == null || chunks.prepare(destination.position(), PARTY_RADIUS + 1);
+            return chunks.prepare(destination.position(), PARTY_RADIUS + (biomes == null ? 1 : 2));
         }
 
         private boolean withinBiomeRadius(BlockPos position) {
@@ -91,7 +94,7 @@ public final class SpawnResolver {
             Predicate<BlockPos> safeArrival = candidate ->
                     withinBiomeRadius(candidate) && level.hasChunksAt(candidate.offset(-1, 0, -1), candidate.offset(1, 0, 1))
                             && safe(level, candidate)
-                            && (definition.kind() != SpawnDefinition.Kind.BIOME || matchesBiome(level, candidate, definition));
+                            && (biomes == null || biomes.contains(level.getBiome(candidate)));
             Predicate<BlockPos> inside = structure == null ? null : candidate -> StructureSpawnResolver.contains(structure, candidate);
             return new Destination(level, partyPosition(destination.position(), assigned, safeArrival, inside));
         }
@@ -100,10 +103,7 @@ public final class SpawnResolver {
             if (destination != null) return true;
             long start = System.nanoTime();
             try {
-                if (definition.kind() == SpawnDefinition.Kind.STRUCTURE && start - structureDeadline >= 0) {
-                    close();
-                    throw new HeritageException("structure_search_timeout", "The structure search timed out before a safe destination was ready. Try again or choose another location");
-                }
+                checkTimeout(start);
                 if (!located) {
                     if (!locate(start + 4000000)) return false;
                     located = true;
@@ -131,9 +131,8 @@ public final class SpawnResolver {
                         pendingColumn = null;
                         continue;
                     }
-                    if (!chunks.prepare(pendingColumn)) return false;
-                    var position = ground(level, pendingColumn,
-                            definition.kind() == SpawnDefinition.Kind.BIOME ? definition : null);
+                    if (!chunks.prepare(pendingColumn, biomes == null ? 1 : 2)) return false;
+                    var position = ground(level, pendingColumn, biomes);
                     pendingColumn = null;
                     if (position.isPresent()) {
                         complete(position.get());
@@ -144,6 +143,19 @@ public final class SpawnResolver {
             } finally {
                 workNanos += System.nanoTime() - start;
             }
+        }
+
+        private void checkTimeout(long now) {
+            if (biomes == null && definition.kind() != SpawnDefinition.Kind.STRUCTURE) return;
+            if (deadline == 0) {
+                int seconds = biomes == null ? HeritageConfig.STRUCTURE_SEARCH_TIMEOUT.get() : HeritageConfig.BIOME_SEARCH_TIMEOUT.get();
+                if (seconds == 0) return;
+                deadline = now + TimeUnit.SECONDS.toNanos(seconds);
+            }
+            if (now - deadline < 0) return;
+            close();
+            if (biomes != null) throw new HeritageException("biome_search_timeout", "The biome search timed out before a safe destination was ready");
+            throw new HeritageException("structure_search_timeout", "The structure search timed out before a safe destination was ready. Try again or choose another location");
         }
 
         private boolean locate(long deadline) {
@@ -157,8 +169,8 @@ public final class SpawnResolver {
             }
             if (cached != null) {
                 var position = cached.position();
-                if (!chunks.prepare(position)) return false;
-                if (safe(level, position) && (definition.kind() != SpawnDefinition.Kind.BIOME || matchesBiome(level, position, definition))) {
+                if (!chunks.prepare(position, biomes == null ? 1 : 2)) return false;
+                if (safe(level, position) && (biomes == null || biomes.contains(level.getBiome(position)))) {
                     structure = cached.structure();
                     destination = new Destination(level, position);
                     return true;
@@ -182,9 +194,9 @@ public final class SpawnResolver {
                 structure = structureSearch.structure();
                 complete(structureSearch.result());
             } else if (definition.kind() == SpawnDefinition.Kind.BIOME) {
-                if (biomeSearch == null) biomeSearch = new BiomeSpawnSearch(level, definition, origin, cacheKey.radius());
-                if (!biomeSearch.step()) return false;
-                columns = columns(biomeSearch.result(), 48);
+                if (biomeSearch == null) biomeSearch = new BiomeSpawnSearch(level, biomes, origin, cacheKey.radius());
+                if (!biomeSearch.step(deadline)) return false;
+                columns = biomeSearch.result();
             }
             return true;
         }
@@ -214,20 +226,19 @@ public final class SpawnResolver {
         };
     }
 
-    static void validateBiome(ServerLevel level, SpawnDefinition definition) {
+    static HolderSet<Biome> validateBiome(ServerLevel level, SpawnDefinition definition) {
         var registry = level.registryAccess().registryOrThrow(Registries.BIOME);
-        boolean exists = definition.targetTag()
-                ? registry.getTag(TagKey.create(Registries.BIOME, definition.target())).filter(tag -> tag.size() > 0).isPresent()
-                : registry.containsKey(definition.target());
-        if (!exists) throw new HeritageException("biome", "Unknown biome: %s", definition.target().toString());
+        if (definition.targetTag()) {
+            var tag = registry.getTag(TagKey.create(Registries.BIOME, definition.target()));
+            if (tag.isPresent() && tag.get().size() > 0) return tag.get();
+        } else {
+            var holder = registry.getHolder(ResourceKey.create(Registries.BIOME, definition.target()));
+            if (holder.isPresent()) return HolderSet.direct(holder.get());
+        }
+        throw new HeritageException("biome", "Unknown biome: %s", definition.target().toString());
     }
 
-    private static boolean matchesBiome(ServerLevel level, BlockPos position, SpawnDefinition definition) {
-        return definition.targetTag() ? level.getBiome(position).is(TagKey.create(Registries.BIOME, definition.target()))
-                : level.getBiome(position).is(ResourceKey.create(Registries.BIOME, definition.target()));
-    }
-
-    private static Iterator<BlockPos> columns(BlockPos center, int radius) {
+    static Iterator<BlockPos> columns(BlockPos center, int radius) {
         return new Iterator<>() {
             private int current;
             private Iterator<BlockPos> positions = ring(center, 0);
@@ -267,45 +278,39 @@ public final class SpawnResolver {
         };
     }
 
-    static Optional<BlockPos> nearby(ServerLevel level, BlockPos center, int radius, SpawnDefinition biome) {
+    static Optional<BlockPos> nearby(ServerLevel level, BlockPos center, int radius, HolderSet<Biome> biomes) {
         var columns = columns(center, radius);
         while (columns.hasNext()) {
             BlockPos column = columns.next();
             if (!level.getWorldBorder().isWithinBounds(column)) continue;
-            var position = ground(level, column, biome);
+            var position = ground(level, column, biomes);
             if (position.isPresent()) return position;
         }
         return Optional.empty();
     }
 
-    static Optional<BlockPos> ground(ServerLevel level, BlockPos column, SpawnDefinition biome) {
+    static Optional<BlockPos> ground(ServerLevel level, BlockPos column, HolderSet<Biome> biomes) {
         int x = column.getX();
         int z = column.getZ();
         var chunk = level.getChunk(x >> 4, z >> 4);
-        if (biome != null) {
-            int top = (level.dimensionType().hasCeiling()
-                    ? Math.min(level.getMaxBuildHeight(), level.getMinBuildHeight() + level.dimensionType().logicalHeight())
-                    : level.getMaxBuildHeight()) - 3;
-            var heights = net.minecraft.util.Mth.outFromOrigin(
-                    net.minecraft.util.Mth.clamp(column.getY(), level.getMinBuildHeight() + 1, top),
-                    level.getMinBuildHeight() + 1, top).iterator();
-            while (heights.hasNext()) {
-                BlockPos position = new BlockPos(x, heights.nextInt(), z);
-                if (level.getBlockState(position).isAir() && matchesBiome(level, position, biome)
-                        && safe(level, position)) return Optional.of(position);
-            }
-            return Optional.empty();
+        boolean ceiling = level.dimensionType().hasCeiling();
+        if (!ceiling) {
+            var surface = new BlockPos(x, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15) + 1, z);
+            if (safe(level, surface) && (biomes == null || biomes.contains(level.getBiome(surface)))) return Optional.of(surface);
+            if (biomes == null) return Optional.empty();
         }
-        if (level.dimensionType().hasCeiling()) {
-            int top = Math.min(level.getMaxBuildHeight(), level.getMinBuildHeight() + level.dimensionType().logicalHeight()) - 3;
-            for (int y = top; y > level.getMinBuildHeight(); y--) {
-                BlockPos position = new BlockPos(x, y, z);
-                if (level.getBlockState(position).isAir() && safe(level, position)) return Optional.of(position);
-            }
-            return Optional.empty();
+        int bottom = level.getMinBuildHeight() + 1;
+        int top = Math.min(level.getMaxBuildHeight() - 2, chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x & 15, z & 15) + 1);
+        if (ceiling) top = Math.min(top, level.getMinBuildHeight() + level.dimensionType().logicalHeight() - 2);
+        if (top < bottom) return Optional.empty();
+        var heights = Mth.outFromOrigin(Mth.clamp(biomes == null ? top : column.getY(), bottom, top),
+                bottom, top).iterator();
+        while (heights.hasNext()) {
+            var position = new BlockPos(x, heights.nextInt(), z);
+            if (chunk.getBlockState(position.below()).isAir() || chunk.getBlockState(position).isCollisionShapeFullBlock(level, position)) continue;
+            if ((biomes == null || biomes.contains(level.getBiome(position))) && safe(level, position)) return Optional.of(position);
         }
-        BlockPos position = new BlockPos(x, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15) + 1, z);
-        return safe(level, position) ? Optional.of(position) : Optional.empty();
+        return Optional.empty();
     }
 
     static BlockPos partyPosition(BlockPos anchor, List<BlockPos> assigned, Predicate<BlockPos> safe, Predicate<BlockPos> preferred) {
@@ -340,7 +345,7 @@ public final class SpawnResolver {
     static boolean safe(ServerLevel level, BlockPos position) {
         AABB body = new AABB(position.getX() + 0.2, position.getY(), position.getZ() + 0.2,
                 position.getX() + 0.8, position.getY() + 1.8, position.getZ() + 0.8);
-        if (position.getY() <= level.getMinBuildHeight() || position.getY() + 2 >= level.getMaxBuildHeight()
+        if (position.getY() <= level.getMinBuildHeight() || position.getY() + 2 > level.getMaxBuildHeight()
                 || !level.getWorldBorder().isWithinBounds(body)) return false;
         level.getChunkAt(position);
         if (!level.noCollision(body) || level.containsAnyLiquid(body)) return false;

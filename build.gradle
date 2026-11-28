@@ -132,6 +132,21 @@ tasks.withType(JavaCompile).configureEach {
     options.release = java_version.toInteger()
 }
 
+sourceSets.create('searchChecks') {
+    compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+    runtimeClasspath += sourceSets.main.runtimeClasspath
+}
+
+def checkSpawnSearch = tasks.register('checkSpawnSearch', JavaExec) {
+    workingDir = layout.buildDirectory.get().asFile
+    classpath = sourceSets.searchChecks.runtimeClasspath
+    mainClass = 'com.jvn.kingdomsheritage.server.SpawnSearchChecks'
+}
+
+tasks.named('check') {
+    dependsOn checkSpawnSearch
+}
+
 publishing {
     publications {
         register('mavenJava', MavenPublication) {
