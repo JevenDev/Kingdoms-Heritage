@@ -18,8 +18,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -461,6 +463,19 @@ public final class SelectionManager {
         JsonObject json = new JsonObject();
         json.addProperty("progress", stage);
         PacketDistributor.sendToPlayer(player, new HeritageNetwork.Catalog(json.toString()));
+    }
+
+    public static GlobalPos homelandRespawn(ServerPlayer player) {
+        if (!HeritageConfig.HOMELAND_RESPAWN.get()) return null;
+        var state = state(player);
+        if (!state.getBoolean("complete") || !state.contains("homeland", Tag.TAG_LONG)) return null;
+        var id = ResourceLocation.tryParse(state.getString("homeland_dimension"));
+        if (id == null) return null;
+        var dimension = ResourceKey.create(Registries.DIMENSION, id);
+        var level = player.server.getLevel(dimension);
+        var pos = BlockPos.of(state.getLong("homeland"));
+        return level != null && level.isInWorldBounds(pos) && level.getWorldBorder().isWithinBounds(pos)
+                ? GlobalPos.of(dimension, pos) : null;
     }
 
     public static CompoundTag inspect(ServerPlayer player) {

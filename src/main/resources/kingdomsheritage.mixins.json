@@ -10,12 +10,15 @@
     "RespawnDestination",
     "CinematicMovementGuard",
     "GrandTeleportTransition",
+    "RespawnPointsHomeland",
     "KitEquipmentUpdates"
   ],
   "client": [
     "AccessoriesCraftingPreview",
     "InventoryButtonAction",
     "InventoryButtonSprites",
+    "RespawnPointsEntry",
+    "RespawnPointsScope",
     "SelectionScreenBackground",
     "DeathScreenRespawnButton",
     "SelectionGuiScaleOverride",

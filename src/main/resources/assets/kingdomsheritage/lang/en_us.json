@@ -118,6 +118,7 @@
   "screen.kingdomsheritage.loading": "Loading...",
   "screen.kingdomsheritage.scene_continue": "Press %s to continue",
   "screen.kingdomsheritage.preparing_terrain": "Preparing terrain...",
+  "screen.kingdomsheritage.homeland_respawn": "Homeland",
   "screen.kingdomsheritage.respawn.open": "Heritage Respawn",
   "screen.kingdomsheritage.respawn.title": "Choose a Respawn Point",
   "screen.kingdomsheritage.respawn.world": "World Spawn",
