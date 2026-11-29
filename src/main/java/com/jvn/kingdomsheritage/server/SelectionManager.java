@@ -284,9 +284,9 @@ public final class SelectionManager {
             SelectionLifecycle.choices(player, spawnId, kit == null ? null : kit.id());
             session.begin(player, request, SelectionParty.search(player, spawn));
             sendProgress(player, "queued");
-        } catch (IllegalArgumentException error) {
+        } catch (RuntimeException error) {
             cancelPreparation(player);
-            sendChoices(player, HeritageException.component(error));
+            sendChoices(player, preparationError(player, request, error));
         }
     }
 
@@ -388,12 +388,7 @@ public final class SelectionManager {
                 }
             }
         } catch (RuntimeException error) {
-            if (!(error instanceof IllegalArgumentException) || error.getSuppressed().length > 0) {
-                KingdomsHeritage.LOGGER.error("Heritage could not prepare a selection for {}", player.getGameProfile().getName(), error);
-            }
-            var message = error instanceof IllegalArgumentException invalid ? HeritageException.component(invalid)
-                    : Component.translatableWithFallback("error.kingdomsheritage.preparation_failed",
-                            "The selection could not be prepared. Try again or contact an administrator.");
+            var message = preparationError(player, request, error);
             try {
                 if (SelectionParty.grouped(player)) SelectionParty.refresh(player, message);
                 else {
@@ -404,6 +399,18 @@ public final class SelectionManager {
                 KingdomsHeritage.LOGGER.error("Could not refresh Heritage selection after a failure", recovery);
             }
         }
+    }
+
+    private static Component preparationError(ServerPlayer player, HeritageNetwork.Review request, RuntimeException error) {
+        var name = player.getGameProfile().getName();
+        if (error instanceof IllegalArgumentException && error.getSuppressed().length == 0) {
+            KingdomsHeritage.LOGGER.debug("Could not prepare {} for {}: {}", request.spawn(), name, error.getMessage());
+        } else {
+            KingdomsHeritage.LOGGER.error("Could not prepare {} for {}", request.spawn(), name, error);
+        }
+        return error instanceof IllegalArgumentException invalid ? HeritageException.component(invalid)
+                : Component.translatableWithFallback("error.kingdomsheritage.preparation_failed",
+                        "The selection could not be prepared. Try again or contact an administrator.");
     }
 
     static boolean busy(ServerPlayer player) {

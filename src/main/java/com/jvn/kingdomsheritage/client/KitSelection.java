@@ -139,11 +139,9 @@ public final class KitSelection {
     }
 
     void openInventory() {
-        if (shopOpen) {
-            Minecraft.getInstance().setScreen(shop);
-            return;
-        }
-        Minecraft.getInstance().setScreen(new InventoryScreen(player));
+        var minecraft = Minecraft.getInstance();
+        minecraft.setScreen(shopOpen ? shop : new InventoryScreen(player));
+        if (!hasScreen(minecraft.screen)) ClientSelection.kitScreenBlocked();
     }
 
     void select(int index) {

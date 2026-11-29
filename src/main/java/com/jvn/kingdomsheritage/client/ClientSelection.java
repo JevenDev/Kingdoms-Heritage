@@ -98,8 +98,7 @@ public final class ClientSelection {
         String chosen = selection.selectedId();
         if (chosen != null && !selection.canSelect(chosen)) {
             var message = Component.translatable("error.kingdomsheritage.spawn_capacity");
-            catalog.addProperty("error", message.getString());
-            catalog.addProperty("error_component", Component.Serializer.toJson(message, Minecraft.getInstance().player.registryAccess()));
+            setError(message);
             SelectionTransition.clear();
             HeritageScreens.cancel();
             receiveCatalog(catalog);
@@ -109,10 +108,27 @@ public final class ClientSelection {
         ClientSelectionEvents.catalog(catalog);
     }
 
+    private static void setError(Component message) {
+        catalog.addProperty("error", message.getString());
+        catalog.addProperty("error_component", Component.Serializer.toJson(message, Minecraft.getInstance().player.registryAccess()));
+    }
+
+    static void kitScreenBlocked() {
+        if (!selecting() || interrupted()) return;
+        setError(Component.translatable("error.kingdomsheritage.kit_screen_blocked"));
+        SelectionSounds.ERROR.play();
+        closeKits();
+        choicesChanged(selection.selectedId(), null);
+        selection.retry();
+        Minecraft.getInstance().setScreen(selection);
+        SelectionTransition.reveal();
+    }
+
     private static void receiveProgress(String value) {
         if (interrupted()) return;
         progress = value;
-        if (progress.equals("retry")) {
+        if (progress.equals("retry") && catalog != null) {
+            setError(Component.translatable("error.kingdomsheritage.review_retry"));
             SelectionSounds.ERROR.play();
             if (finalReview != null) finalReview.retry();
             else if (kits != null) kits.retry();

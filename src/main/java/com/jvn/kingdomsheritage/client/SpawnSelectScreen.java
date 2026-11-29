@@ -799,9 +799,15 @@ public final class SpawnSelectScreen extends Screen {
         String error = catalog.get("error").getAsString();
         if (!error.isEmpty()) {
             var lines = font.split(DefinitionJson.message(catalog, "error", minecraft.player.registryAccess()), width - 20);
-            for (int index = 0; index < Math.min(2, lines.size()); index++) {
-                SelectionText.centered(graphics, font, lines.get(index), width / 2, height - 51 + index * 9, 0xffaaaa);
+            graphics.pose().pushPose();
+            graphics.pose().translate(0, 0, topLayer + 10);
+            int y = height - 31 - lines.size() * font.lineHeight;
+            for (var line : lines) {
+                SelectionText.centered(graphics, font, line, width / 2, y, 0xffaaaa);
+                y += font.lineHeight;
             }
+            graphics.flush();
+            graphics.pose().popPose();
         } else if (!choosingGroup && ClientSelection.starterKitsEnabled() && automaticKit == null && confirmation == 0) SelectionText.centered(graphics, font, Component.translatable("screen.kingdomsheritage.step_location"), width / 2, height - 43, 0xffffff);
     }
 

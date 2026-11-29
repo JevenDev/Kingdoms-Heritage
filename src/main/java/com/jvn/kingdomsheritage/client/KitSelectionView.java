@@ -582,11 +582,19 @@ final class KitSelectionView {
                 : DefinitionJson.component(choice, "description");
         String description = detail.getString();
         var lines = font.split(Component.literal(description), screen.width - 16);
-        boolean showDescription = descriptionY + font.lineHeight < screen.height;
-        if (showDescription && !lines.isEmpty()) SelectionText.centered(graphics, font, lines.getFirst(), center,
-                descriptionY, hasError ? 0xffffaaaa : 0xffcccccc);
+        int lineCount = Math.min(lines.size(), hasError ? 3 : 1);
+        int textHeight = lineCount * font.lineHeight;
+        int y = descriptionY;
+        if (hasError && y + textHeight > screen.height - 2) y = Math.max(2, back.getY() - textHeight - 3);
+        boolean showDescription = y + textHeight <= screen.height;
+        int textCenter = hasError ? screen.width / 2 : center;
+        if (showDescription) {
+            for (int i = 0; i < lineCount; i++) {
+                SelectionText.centered(graphics, font, lines.get(i), textCenter, y + i * font.lineHeight, hasError ? 0xffffaaaa : 0xffcccccc);
+            }
+        }
         boolean overTitle = mouseY >= titleY && mouseY < titleY + font.lineHeight;
-        boolean overDescription = showDescription && mouseY >= descriptionY && mouseY < descriptionY + font.lineHeight;
+        boolean overDescription = showDescription && mouseY >= y && mouseY < y + textHeight;
         if (!ClientParty.blocksInput() && (overTitle || overDescription) && !description.isEmpty()) {
             graphics.renderTooltip(font, font.split(Component.literal(description), Math.min(300, screen.width - 20)),
                     mouseX, mouseY);
