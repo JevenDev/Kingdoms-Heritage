@@ -259,13 +259,16 @@ public final class KitSelection {
             return Component.translatable(inventoryPolicy == HeritageConfig.InventoryPolicy.REPLACE
                     ? "screen.kingdomsheritage.policy.replace_reset" : "screen.kingdomsheritage.policy.preserve_reset");
         }
-        return inventoryPolicy == HeritageConfig.InventoryPolicy.PRESERVE
+        return inventoryPolicy == HeritageConfig.InventoryPolicy.PRESERVE && inventoryPreview.hasExistingItems()
                 ? Component.translatable("screen.kingdomsheritage.policy.preserve_notice") : Component.empty();
     }
 
-    Component policyHint() {
-        return problem.getString().isEmpty() ? Component.translatable("screen.kingdomsheritage.policy."
-                + inventoryPolicy.name().toLowerCase(java.util.Locale.ROOT)) : problem;
+    Component policyHint(Component action) {
+        if (!problem.getString().isEmpty()) return problem;
+        if (inventoryPolicy == HeritageConfig.InventoryPolicy.PRESERVE && grantsStarterStats()
+                && !inventoryPreview.hasExistingItems()) return action;
+        return Component.translatable("screen.kingdomsheritage.policy."
+                + inventoryPolicy.name().toLowerCase(java.util.Locale.ROOT));
     }
 
     void submit(List<KitShop.Pick> offers) {

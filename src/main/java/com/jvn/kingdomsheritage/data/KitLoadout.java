@@ -43,6 +43,11 @@ public final class KitLoadout {
             this.overflow = List.copyOf(overflow);
         }
 
+        public boolean hasItems() {
+            return items.stream().anyMatch(stack -> !stack.isEmpty())
+                    || equipment.values().stream().anyMatch(stack -> !stack.isEmpty());
+        }
+
         public ItemStack item(int index) { return items.get(index).copy(); }
 
         public List<ItemStack> overflow() { return overflow.stream().map(ItemStack::copy).toList(); }

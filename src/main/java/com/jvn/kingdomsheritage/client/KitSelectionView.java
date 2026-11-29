@@ -135,7 +135,7 @@ final class KitSelectionView {
         String confirmKey = reviewing ? "screen.kingdomsheritage.confirm_begin"
                 : model.hasShop() ? "screen.kingdomsheritage.shop.open" : "screen.kingdomsheritage.next";
         confirm.setMessage(model.submitted() ? ClientSelection.progress() : Component.translatable(confirmKey));
-        confirm.setTooltip(Tooltip.create(model.policyHint()));
+        confirm.setTooltip(Tooltip.create(model.policyHint(confirm.getMessage())));
         if (cosmeticSwitch != null) {
             cosmeticSwitch.visible = model.showsCosmeticArmor() && !reviewing;
             cosmeticSwitch.active = cosmeticSwitch.visible && !model.submitted() && !carousel.moving(net.minecraft.Util.getMillis());
@@ -348,7 +348,7 @@ final class KitSelectionView {
         boolean keyboard = Minecraft.getInstance().getLastInputType().isKeyboard();
         for (Button button : List.of(previous, next, back, confirm, disconnect)) {
             if (!ClientParty.blocksInput() && button.visible && (button.isHovered() || keyboard && button.isFocused())) {
-                Component message = button == confirm ? model.policyHint() : button.getMessage();
+                Component message = button == confirm ? model.policyHint(button.getMessage()) : button.getMessage();
                 graphics.renderTooltip(Minecraft.getInstance().font,
                         Minecraft.getInstance().font.split(message, Math.min(300, screen.width - 20)),
                         button.isHovered() ? mouseX : button.getX() + button.getWidth() / 2,
@@ -524,7 +524,7 @@ final class KitSelectionView {
                     disconnect.isHovered() ? mouseY : disconnect.getY() + disconnect.getHeight());
         }
         if (!ClientParty.blocksInput() && (confirm.isHovered() || keyboard && confirm.isFocused())) {
-            var message = model.policyHint();
+            var message = model.policyHint(confirm.getMessage());
             graphics.renderTooltip(font, font.split(message, Math.min(300, screen.width - 20)),
                     confirm.isHovered() ? mouseX : confirm.getX() + confirm.getWidth() / 2,
                     confirm.isHovered() ? mouseY : confirm.getY() + confirm.getHeight());

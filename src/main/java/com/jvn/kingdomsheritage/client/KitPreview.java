@@ -53,6 +53,8 @@ final class KitPreview {
         return true;
     }
 
+    boolean hasExistingItems() { return original != null && original.hasItems(); }
+
     ItemStack item(int slot) {
         return expected == null ? player.getInventory().getItem(slot).copy() : expected.item(slot);
     }
