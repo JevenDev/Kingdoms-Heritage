@@ -13,6 +13,7 @@ import net.minecraft.world.level.saveddata.SavedData;
 final class SpawnUsage extends SavedData {
     private static final Factory<SpawnUsage> FACTORY = new Factory<>(() -> new SpawnUsage(new CompoundTag()),
             (tag, registries) -> new SpawnUsage(tag.getCompound("used")));
+    final SpawnAvailability world = new SpawnAvailability();
     private final CompoundTag used;
     private long revision;
 
@@ -21,7 +22,9 @@ final class SpawnUsage extends SavedData {
     }
 
     static SpawnUsage of(ServerPlayer player) {
-        return player.server.overworld().getDataStorage().computeIfAbsent(FACTORY, "kingdomsheritage_spawn_usage");
+        var usage = player.server.overworld().getDataStorage().computeIfAbsent(FACTORY, "kingdomsheritage_spawn_usage");
+        usage.world.refresh(player.server);
+        return usage;
     }
 
     @Override
@@ -37,7 +40,7 @@ final class SpawnUsage extends SavedData {
     }
 
     private boolean fits(SpawnDefinition spawn, int players) {
-        return spawn.allowsPartySize(players) && (spawn.maxUses() == 0 || remaining(spawn) >= players);
+        return world.supports(spawn) && spawn.allowsPartySize(players) && (spawn.maxUses() == 0 || remaining(spawn) >= players);
     }
 
     private boolean needsFallback(int players) {
@@ -59,7 +62,7 @@ final class SpawnUsage extends SavedData {
         while (iterator.hasNext()) {
             var card = iterator.next().getAsJsonObject();
             var spawn = HeritageCatalog.spawns().get(ResourceLocation.parse(card.get("id").getAsString()));
-            if (spawn.fallbackOnly() && !fallback) iterator.remove();
+            if (!world.supports(spawn) || spawn.fallbackOnly() && !fallback) iterator.remove();
             else {
                 if (changesOnly && !spawn.fallbackOnly()) card.keySet().removeIf(key -> !key.equals("id"));
                 if (spawn.minPartySize() > 0 || spawn.maxPartySize() > 0) {

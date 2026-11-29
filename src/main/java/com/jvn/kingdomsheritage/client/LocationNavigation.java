@@ -7,7 +7,7 @@ final class LocationNavigation {
     private double scrollRemainder;
 
     LocationNavigation(int count, int pageSize) {
-        if (count < 1 || pageSize < 1) throw new IllegalArgumentException("Location navigation requires choices and a positive page size");
+        if (count < 0 || pageSize < 1) throw new IllegalArgumentException("Invalid location count or page size");
         this.count = count;
         this.pageSize = pageSize;
     }

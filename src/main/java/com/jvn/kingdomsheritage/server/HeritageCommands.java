@@ -16,9 +16,7 @@ import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
@@ -163,19 +161,9 @@ public final class HeritageCommands {
 
     static void validateSpawn(net.minecraft.server.MinecraftServer server, SpawnDefinition definition) {
         for (var spawn : definition.destinations()) {
-            var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, spawn.dimension()));
-            if (level == null) throw new HeritageException("dimension", "Dimension is unavailable: %s", spawn.dimension().toString());
-            if (spawn.kind() == SpawnDefinition.Kind.BIOME) {
-                SpawnResolver.validateBiome(level, spawn);
-            } else if (spawn.kind() == SpawnDefinition.Kind.STRUCTURE) {
-                StructureSpawnResolver.targets(level, spawn);
-                if (!server.getWorldData().worldGenOptions().generateStructures()) {
-                    throw new HeritageException("structures_disabled", "Structure generation is disabled in this world");
-                }
-            } else if (spawn.kind() == SpawnDefinition.Kind.FIXED) {
-                var position = new BlockPos(spawn.x(), spawn.y(), spawn.z());
-                if (!level.getWorldBorder().isWithinBounds(position) || spawn.y() <= level.getMinBuildHeight()
-                        || spawn.y() + 2 >= level.getMaxBuildHeight()) throw new HeritageException("fixed_bounds", "Fixed position is outside the playable bounds");
+            var level = SpawnAvailability.validate(server, spawn);
+            if (spawn.kind() == SpawnDefinition.Kind.FIXED && !level.getWorldBorder().isWithinBounds(new BlockPos(spawn.x(), spawn.y(), spawn.z()))) {
+                throw new HeritageException("fixed_bounds", "Fixed position is outside the playable bounds");
             }
         }
     }

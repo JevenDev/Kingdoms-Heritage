@@ -3,13 +3,22 @@ package com.jvn.kingdomsheritage.server;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderSet;
 import net.minecraft.core.QuartPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.data.registries.VanillaRegistries;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.border.WorldBorder;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructureSet;
+import net.minecraft.world.level.levelgen.structure.structures.DesertPyramidStructure;
 import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
 import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadType;
 import net.neoforged.fml.loading.LoadingModList;
@@ -22,6 +31,7 @@ public final class SpawnSearchChecks {
         Bootstrap.bootStrap();
         checkRandomBorder();
         checkStructureBorder();
+        checkStructureAvailability();
         checkStructureExpansion();
         for (int radius : new int[]{16, 31, 32, 35, 257}) {
             checkBroadGrid(radius);
@@ -45,6 +55,20 @@ public final class SpawnSearchChecks {
             positions.add(pos);
         }
         if (positions.size() != 9) throw new AssertionError("Incomplete border coverage " + positions);
+    }
+
+    private static void checkStructureAvailability() {
+        var biomes = VanillaRegistries.createLookup().lookupOrThrow(Registries.BIOME);
+        var desert = biomes.getOrThrow(Biomes.DESERT);
+        var plains = biomes.getOrThrow(Biomes.PLAINS);
+        Holder<Structure> target = Holder.direct(new DesertPyramidStructure(new Structure.StructureSettings(HolderSet.direct(desert))));
+        Holder<Structure> other = Holder.direct(new DesertPyramidStructure(new Structure.StructureSettings(HolderSet.direct(plains))));
+        var placement = new RandomSpreadStructurePlacement(8, 2, RandomSpreadType.LINEAR, 4253);
+        var mixed = Holder.direct(new StructureSet(List.of(StructureSet.entry(target), StructureSet.entry(other)), placement));
+        var targets = HolderSet.direct(target);
+        if (!SpawnAvailability.hasStructurePlacement(List.of(mixed), Set.of(desert), targets)) throw new AssertionError("Missing valid placement");
+        if (SpawnAvailability.hasStructurePlacement(List.of(mixed), Set.of(plains), targets)) throw new AssertionError("Used a sibling structure's biome");
+        if (SpawnAvailability.hasStructurePlacement(List.of(), Set.of(desert), targets)) throw new AssertionError("Accepted a missing structure set");
     }
 
     private static void checkStructureBorder() {

@@ -148,7 +148,8 @@ public final class SelectionParty {
     }
 
     private static SelectionSession.Search searchFor(ServerPlayer player, SpawnDefinition spawn) {
-        return new SelectionSession.Search(new SpawnResolver.Search(player, spawn, SelectionManager.defaultSpawn(player)));
+        var destination = SpawnUsage.of(player).world.choose(spawn, player.getRandom());
+        return new SelectionSession.Search(new SpawnResolver.Search(player, destination, SelectionManager.defaultSpawn(player)));
     }
 
     static List<ServerPlayer> members(ServerPlayer player) {
@@ -267,7 +268,11 @@ public final class SelectionParty {
         var party = PARTIES.get(player.getUUID());
         if (action == HeritageNetwork.PartyAction.SELECT || action == HeritageNetwork.PartyAction.SUGGEST) {
             var id = net.minecraft.resources.ResourceLocation.tryParse(request.spawn());
-            if (id == null || SelectionManager.busy(player) || !SpawnUsage.of(player).available(HeritageCatalog.spawns().get(id), size(player))) return;
+            if (SelectionManager.busy(player)) return;
+            if (id == null || !SpawnUsage.of(player).available(HeritageCatalog.spawns().get(id), size(player))) {
+                SelectionManager.refresh(player, Component.translatable("error.kingdomsheritage.choice"));
+                return;
+            }
             if (action == HeritageNetwork.PartyAction.SUGGEST) {
                 if (party == null || party.leader.equals(player.getUUID()) || !party.spawn.isEmpty()) return;
                 boolean added = suggest(party.suggestions, player.getUUID(), request.spawn());

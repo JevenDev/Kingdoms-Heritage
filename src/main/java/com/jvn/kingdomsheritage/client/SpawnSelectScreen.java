@@ -243,7 +243,7 @@ public final class SpawnSelectScreen extends Screen {
         }
         navigation = new LocationNavigation(choices.size(), pageSize);
         navigation.focus(choices.indexOf(focus));
-        preview = choices.get(navigation.index());
+        preview = choices.isEmpty() ? null : choices.get(navigation.index());
         if (minecraft != null && minecraft.screen == this) rebuildWidgets();
     }
 
@@ -323,7 +323,7 @@ public final class SpawnSelectScreen extends Screen {
         List<JsonObject> visible = choices.subList(start, start + count);
         for (JsonObject choice : visible) cards.add(addWidget(new Card(choice)));
         layoutCards(false);
-        preview = expanded != null ? expanded : visible.contains(preview) ? preview
+        preview = visible.isEmpty() ? null : expanded != null ? expanded : visible.contains(preview) ? preview
                 : visible.contains(selected) ? selected : visible.getFirst();
         description = addWidget(new SelectionControls.SoundButton(0, 0, Math.max(12, Math.round(19 * scale)), Math.max(18, Math.round(32 * scale)),
                 Component.translatable(expanded == null ? "screen.kingdomsheritage.expand" : "screen.kingdomsheritage.collapse"),
@@ -377,7 +377,7 @@ public final class SpawnSelectScreen extends Screen {
     }
 
     private boolean canBrowse() {
-        return expanded == null && !confirming && confirmationProgress(net.minecraft.Util.getMillis()) == 0
+        return !choices.isEmpty() && expanded == null && !confirming && confirmationProgress(net.minecraft.Util.getMillis()) == 0
                 && !submitted && !SelectionTransition.active();
     }
 
@@ -425,6 +425,7 @@ public final class SpawnSelectScreen extends Screen {
 
     private void layoutCards(boolean animate) {
         int count = cards.size();
+        if (count == 0) return;
         int cardWidth = confirming ? CONFIRMATION_WIDTH : expanded != null ? EXPANDED_WIDTH : CARD_WIDTH;
         boolean grid = tiled && !confirming && expanded == null;
         int fullPage = Math.min(pageSize, choices.size());
@@ -503,7 +504,7 @@ public final class SpawnSelectScreen extends Screen {
     }
 
     private void updateDescription() {
-        description.visible = !confirming && confirmationProgress(net.minecraft.Util.getMillis()) == 0
+        description.visible = preview != null && !confirming && confirmationProgress(net.minecraft.Util.getMillis()) == 0
                 && (expanded != null || !DefinitionJson.component(preview, "description").getString().isBlank());
         description.setTooltip(Tooltip.create(description.getMessage()));
         positionDescription();
@@ -666,7 +667,7 @@ public final class SpawnSelectScreen extends Screen {
         boolean valid = automaticKit == null || automaticKit.get("problem").getAsString().isEmpty();
         float progress = confirmationProgress(net.minecraft.Util.getMillis());
         for (Card card : cards) card.active = !submitted && !confirming && progress == 0 && card.visible && !locked(card.choice);
-        description.active = !submitted && !confirming && progress == 0 && !locked(preview);
+        description.active = preview != null && !submitted && !confirming && progress == 0 && !locked(preview);
         next.active = confirming && progress == 1 && selected != null && !locked(selected)
                 && (!kitsEnabled || !kits.isEmpty()) && valid && !submitted;
         next.setTooltip(valid ? null : Tooltip.create(DefinitionJson.message(automaticKit, "problem", minecraft.player.registryAccess())));
@@ -796,6 +797,14 @@ public final class SpawnSelectScreen extends Screen {
         }
         if (confirmation < 1) SelectionText.centered(graphics, font, heading, width / 2, 12,
                 Math.max(4, Math.round((1 - confirmation) * 255)) << 24 | 0xffffff);
+        if (choices.isEmpty()) {
+            var lines = font.split(Component.translatable("error.kingdomsheritage.no_world_locations"), Math.max(1, width - 32));
+            int y = (height - lines.size() * font.lineHeight) / 2;
+            for (var line : lines) {
+                SelectionText.centered(graphics, font, line, width / 2, y, 0xffaaaa);
+                y += font.lineHeight;
+            }
+        }
         String error = catalog.get("error").getAsString();
         if (!error.isEmpty()) {
             var lines = font.split(DefinitionJson.message(catalog, "error", minecraft.player.registryAccess()), width - 20);
@@ -808,7 +817,7 @@ public final class SpawnSelectScreen extends Screen {
             }
             graphics.flush();
             graphics.pose().popPose();
-        } else if (!choosingGroup && ClientSelection.starterKitsEnabled() && automaticKit == null && confirmation == 0) SelectionText.centered(graphics, font, Component.translatable("screen.kingdomsheritage.step_location"), width / 2, height - 43, 0xffffff);
+        } else if (!choices.isEmpty() && !choosingGroup && ClientSelection.starterKitsEnabled() && automaticKit == null && confirmation == 0) SelectionText.centered(graphics, font, Component.translatable("screen.kingdomsheritage.step_location"), width / 2, height - 43, 0xffffff);
     }
 
     private int confirmationLeft() {
