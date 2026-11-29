@@ -179,6 +179,8 @@ final class SelectionFinalization {
             player.closeContainer();
             player.fallDistance = 0;
             player.invulnerableTime = 100;
+            // the intro blocks the movement packets that normally move the player's chunk tickets
+            player.serverLevel().getChunkSource().move(player);
             SpawnIntro.begin(player, member.arrivalIntro(), member.intro());
             player.inventoryMenu.sendAllDataToRemote();
         } catch (RuntimeException error) {

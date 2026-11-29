@@ -182,8 +182,14 @@ public final class SpawnIntroOverlay {
 
     private static void finish(boolean completed) {
         UUID finished = token;
+        boolean arrival = !standalone;
         clear(completed);
-        if (Minecraft.getInstance().getConnection() != null) PacketDistributor.sendToServer(new HeritageNetwork.FinishIntro(finished));
+        if (completed && arrival) SelectionTransition.finishIntro(() -> sendFinish(finished));
+        else sendFinish(finished);
+    }
+
+    private static void sendFinish(UUID token) {
+        if (Minecraft.getInstance().getConnection() != null) PacketDistributor.sendToServer(new HeritageNetwork.FinishIntro(token));
     }
 
     static void clear() { clear(false); }

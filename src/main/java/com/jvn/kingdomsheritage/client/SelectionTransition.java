@@ -33,12 +33,13 @@ final class SelectionTransition {
     private static final int DURATION_MILLIS = 300;
     private static final int ARRIVAL_TIMEOUT_MILLIS = 15000;
     private static final int INTRO_TIMEOUT_MILLIS = 30000;
-    private enum Phase { IDLE, JOINING, FADING_OUT, WAITING, ARRIVING, REVEALING }
+    private enum Phase { IDLE, JOINING, FADING_OUT, WAITING, ARRIVING, FINISHING_INTRO, REVEALING }
     enum ArrivalAction { WAIT, START_INTRO, REVEAL, TIMEOUT }
     private static Phase phase = Phase.IDLE;
     private static long started;
     private static float from;
     private static Runnable onBlack;
+    private static Runnable onTerrainReady;
     private static Button disconnect;
     private static ResourceLocation dimension;
     private static BlockPos destination;
@@ -106,20 +107,28 @@ final class SelectionTransition {
         if (dimension != null && (!minecraft.level.dimension().location().equals(dimension)
                 || !position.closerThan(destination, 4))) return false;
         if (introActive && (minecraft.isPaused() || minecraft.screen instanceof ReceivingLevelScreen)) return false;
-        // check the cache because ClientLevel.hasChunk always returns true
-        var chunks = minecraft.level.getChunkSource();
-        var center = minecraft.player.chunkPosition();
         if (introActive && elapsed >= ARRIVAL_TIMEOUT_MILLIS) {
+            var chunks = minecraft.level.getChunkSource();
+            var center = minecraft.player.chunkPosition();
             if (!chunks.hasChunk(center.x, center.z)) return false;
             var target = destination == null ? center : new ChunkPos(destination);
             if (!target.equals(center) && !chunks.hasChunk(target.x, target.z)) return false;
             return elapsed >= INTRO_TIMEOUT_MILLIS || minecraft.levelRenderer.isSectionCompiled(position);
         }
+        return nearbyTerrainReady(minecraft);
+    }
+
+    private static boolean nearbyTerrainReady(Minecraft minecraft) {
+        if (minecraft.level == null || minecraft.player == null || minecraft.screen instanceof ReceivingLevelScreen) return false;
+        // check the cache because ClientLevel.hasChunk always returns true
+        var chunks = minecraft.level.getChunkSource();
+        var center = minecraft.player.chunkPosition();
         for (int x = -1; x <= 1; x++) {
             for (int z = -1; z <= 1; z++) {
                 if (!chunks.hasChunk(center.x + x, center.z + z)) return false;
             }
         }
+        BlockPos position = minecraft.player.blockPosition();
         return minecraft.levelRenderer.isSectionCompiled(position)
                 && minecraft.levelRenderer.isSectionCompiled(position.below());
     }
@@ -134,6 +143,19 @@ final class SelectionTransition {
 
     static void introReady() {
         if (phase == Phase.ARRIVING) clear();
+    }
+
+    static void finishIntro(Runnable finish) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (nearbyTerrainReady(minecraft)) {
+            finish.run();
+            return;
+        }
+        phase = Phase.FINISHING_INTRO;
+        from = 1;
+        started = Util.getMillis();
+        onTerrainReady = finish;
+        minecraft.setScreen(new ArrivalScreen());
     }
 
     static void tick() {
@@ -159,6 +181,15 @@ final class SelectionTransition {
             }
             return;
         }
+        if (phase == Phase.FINISHING_INTRO) {
+            if (nearbyTerrainReady(minecraft)) {
+                Runnable finish = onTerrainReady;
+                onTerrainReady = null;
+                finish.run();
+                revealArrival();
+            }
+            return;
+        }
         if (Util.getMillis() - started < DURATION_MILLIS) return;
         if (phase == Phase.REVEALING) {
             clear();
@@ -177,7 +208,10 @@ final class SelectionTransition {
     }
 
     static void endArrival() {
-        if (phase != Phase.ARRIVING) return;
+        if (phase == Phase.ARRIVING) revealArrival();
+    }
+
+    private static void revealArrival() {
         var minecraft = Minecraft.getInstance();
         if (minecraft.screen instanceof ArrivalScreen) minecraft.setScreen(null);
         dimension = null;
@@ -189,6 +223,7 @@ final class SelectionTransition {
         phase = Phase.IDLE;
         from = 0;
         onBlack = null;
+        onTerrainReady = null;
         disconnect = null;
         dimension = null;
         destination = null;
@@ -201,8 +236,12 @@ final class SelectionTransition {
     }
 
     private static boolean waiting() {
-        return (phase == Phase.WAITING || phase == Phase.ARRIVING)
+        return (phase == Phase.WAITING || preparingTerrain())
                 && Util.getMillis() - started >= DURATION_MILLIS + 400;
+    }
+
+    private static boolean preparingTerrain() {
+        return phase == Phase.ARRIVING || phase == Phase.FINISHING_INTRO;
     }
 
     static void render(GuiGraphics graphics) {
@@ -214,9 +253,9 @@ final class SelectionTransition {
         graphics.pose().translate(0, 0, 1000);
         graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), alpha << 24);
         graphics.flush();
-        if (alpha >= 4 && (joining() || phase == Phase.ARRIVING || waiting())) {
+        if (alpha >= 4 && (joining() || preparingTerrain() || waiting())) {
             LoadingIndicator.render(graphics, graphics.guiWidth() / 2, graphics.guiHeight() / 2 - 8, now, alpha);
-            SelectionText.centered(graphics, Minecraft.getInstance().font, phase == Phase.ARRIVING
+            SelectionText.centered(graphics, Minecraft.getInstance().font, preparingTerrain()
                             ? Component.translatable("screen.kingdomsheritage.preparing_terrain")
                             : joining() ? Component.translatable("screen.kingdomsheritage.loading") : ClientSelection.progress(),
                     graphics.guiWidth() / 2, graphics.guiHeight() / 2 + 16, alpha << 24 | 0xffffff);
