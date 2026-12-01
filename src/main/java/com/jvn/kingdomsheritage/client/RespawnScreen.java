@@ -3,9 +3,12 @@ package com.jvn.kingdomsheritage.client;
 import com.jvn.kingdomsheritage.network.HeritageNetwork;
 import com.jvn.kingdomsheritage.network.HeritageNetwork.RespawnChoice;
 import com.jvn.kingdomsheritage.network.HeritageNetwork.RespawnOptions;
+import com.jvn.kingdomsheritage.network.HeritageNetwork.RespawnRules;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -31,6 +34,7 @@ public final class RespawnScreen extends Screen {
     private static final int ICON_SIZE = 16;
     private static final int ITEM_HIT_WIDTH = 54;
     private static final int ITEM_HIT_HEIGHT = 52;
+    private static Set<RespawnChoice> serverChoices = Set.of();
 
     private enum Destination {
         WORLD(RespawnChoice.WORLD, "world", Items.COMPASS, RespawnOptions::world),
@@ -51,6 +55,7 @@ public final class RespawnScreen extends Screen {
     }
 
     private final DeathScreen deathScreen;
+    private final Set<RespawnChoice> choices;
     private RespawnOptions options;
     private final CarouselMotion carousel = new CarouselMotion();
     private boolean submitting;
@@ -65,13 +70,29 @@ public final class RespawnScreen extends Screen {
     private int sideOffset;
     private int itemHitWidth;
 
-    private RespawnScreen(DeathScreen deathScreen) {
+    private RespawnScreen(DeathScreen deathScreen, Set<RespawnChoice> choices) {
         super(Component.translatable(TEXT + "title"));
         this.deathScreen = deathScreen;
+        this.choices = choices;
         carousel.snap(0, Util.getMillis());
     }
 
-    public static boolean available() {
+    static void receiveRules(RespawnRules rules) {
+        serverChoices = Set.copyOf(rules.choices());
+    }
+
+    static void clearRules() {
+        serverChoices = Set.of();
+    }
+
+    public static Set<RespawnChoice> enabledChoices() {
+        if (!available()) return Set.of();
+        var connection = Minecraft.getInstance().getConnection().getConnection();
+        return NetworkRegistry.hasChannel(connection, ConnectionProtocol.PLAY, RespawnRules.TYPE.id())
+                ? serverChoices : Set.of(RespawnChoice.WORLD, RespawnChoice.ORIGINAL, RespawnChoice.SAVED);
+    }
+
+    private static boolean available() {
         var listener = Minecraft.getInstance().getConnection();
         return listener != null
                 && NetworkRegistry.hasChannel(listener.getConnection(), ConnectionProtocol.PLAY, HeritageNetwork.RespawnRequest.TYPE.id())
@@ -85,7 +106,9 @@ public final class RespawnScreen extends Screen {
         var button = new Button(vanilla.getX() + vanilla.getWidth() + 4, vanilla.getY(), size, size,
                 Component.empty(), ignored -> {
                     if (!vanilla.active || !available()) return;
-                    Minecraft.getInstance().setScreen(new RespawnScreen(deathScreen));
+                    var choices = enabledChoices();
+                    if (choices.size() < 2) return;
+                    Minecraft.getInstance().setScreen(new RespawnScreen(deathScreen, choices));
                     PacketDistributor.sendToServer(new HeritageNetwork.RespawnRequest(RespawnChoice.LIST));
                 }, ignored -> Component.translatable("gui.narrate.button", label)) {
             private final ItemStack icon = new ItemStack(Items.RECOVERY_COMPASS);
@@ -113,7 +136,7 @@ public final class RespawnScreen extends Screen {
             screen.submitting = false;
             screen.rejected = options.rejected();
             if (screen.position(screen.selectedDestination()) == null) {
-                for (int index = 0; index < Destination.values().length; index++) {
+                for (int index = 0; index < screen.choices.size(); index++) {
                     if (screen.position(screen.destinations.get(index).destination) != null) {
                         screen.carousel.snap(index, Util.getMillis());
                         break;
@@ -145,7 +168,7 @@ public final class RespawnScreen extends Screen {
         int arrowTop = iconY - arrowSize / 2;
         previous.setRectangle(arrowSize, arrowSize, arrowLeft - arrowOffset, arrowTop);
         next.setRectangle(arrowSize, arrowSize, arrowLeft + arrowOffset, arrowTop);
-        var enabled = List.of(Destination.values());
+        var enabled = Arrays.stream(Destination.values()).filter(destination -> choices.contains(destination.choice)).toList();
         destinations.clear();
         // two copies keep an outgoing icon available while its next copy scrolls in
         for (int index = 0; index < enabled.size() * 2; index++) {

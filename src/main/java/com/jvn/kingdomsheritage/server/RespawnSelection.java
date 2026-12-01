@@ -3,6 +3,7 @@ package com.jvn.kingdomsheritage.server;
 import com.jvn.kingdomsheritage.HeritageConfig;
 import com.jvn.kingdomsheritage.network.HeritageNetwork;
 import com.jvn.kingdomsheritage.network.HeritageNetwork.RespawnChoice;
+import java.util.EnumSet;
 import java.util.Objects;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
@@ -24,15 +25,37 @@ public final class RespawnSelection {
 
     private RespawnSelection() {}
 
+    private static EnumSet<RespawnChoice> choices() {
+        var choices = EnumSet.noneOf(RespawnChoice.class);
+        if (!HeritageConfig.RESPAWN_ENABLED.get()) return choices;
+        if (HeritageConfig.RESPAWN_WORLD_SPAWN.get()) choices.add(RespawnChoice.WORLD);
+        if (HeritageConfig.RESPAWN_ORIGINAL_SPAWN.get()) choices.add(RespawnChoice.ORIGINAL);
+        if (HeritageConfig.RESPAWN_SAVED_SPAWN.get()) choices.add(RespawnChoice.SAVED);
+        return choices;
+    }
+
+    static void sendRules(ServerPlayer player) {
+        // config sync reads the file, which can differ from the rules active until restart
+        if (NetworkRegistry.hasChannel(player.connection, HeritageNetwork.RespawnRules.TYPE.id())) {
+            PacketDistributor.sendToPlayer(player, new HeritageNetwork.RespawnRules(choices()));
+        }
+    }
+
     public static void handle(ServerPlayer player, RespawnChoice choice) {
         if (!player.isDeadOrDying() || player.wonGame || player.server.isHardcore() || !player.connection.isAcceptingMessages()
                 || !NetworkRegistry.hasChannel(player.connection, HeritageNetwork.RespawnOptions.TYPE.id())) return;
 
+        var choices = choices();
+        if (choices.size() == 1 && choices.contains(choice)) {
+            respawn(player);
+            return;
+        }
+
         var homeland = homeland(player);
-        var original = HeritageConfig.HOMELAND_RESPAWN.get() ? homeland : null;
-        var saved = saved(player, homeland);
-        if (choice == RespawnChoice.LIST) {
-            sendOptions(player, original, saved, false);
+        var original = choices.contains(RespawnChoice.ORIGINAL) ? homeland : null;
+        var saved = choices.contains(RespawnChoice.SAVED) ? saved(player, homeland) : null;
+        if (choice == RespawnChoice.LIST || !choices.contains(choice)) {
+            sendOptions(player, original, saved, choice != RespawnChoice.LIST || choices.size() < 2);
             return;
         }
         if (choice == RespawnChoice.SAVED) {
@@ -45,17 +68,12 @@ public final class RespawnSelection {
             return;
         }
 
-        DimensionTransition target;
-        if (choice == RespawnChoice.WORLD) {
-            target = new DimensionTransition(player.server.overworld(), player, DimensionTransition.DO_NOTHING);
-        } else {
-            var level = original == null ? null : player.server.getLevel(original.dimension());
-            if (level == null || !SpawnResolver.safe(level, original.pos())) {
-                sendOptions(player, null, saved, true);
-                return;
-            }
-            float yaw = SelectionManager.state(player).getFloat("yaw");
-            target = new DimensionTransition(level, Vec3.atBottomCenterOf(original.pos()), Vec3.ZERO, yaw, 0, DimensionTransition.DO_NOTHING);
+        var target = choice == RespawnChoice.WORLD
+                ? worldDestination(player, DimensionTransition.DO_NOTHING)
+                : originalDestination(player, original, DimensionTransition.DO_NOTHING);
+        if (target == null) {
+            sendOptions(player, null, saved, true);
+            return;
         }
 
         var previous = DESTINATION.get();
@@ -68,9 +86,33 @@ public final class RespawnSelection {
         }
     }
 
-    public static DimensionTransition destination(ServerPlayer player) {
+    public static DimensionTransition destination(ServerPlayer player, DimensionTransition.PostDimensionTransition after) {
         var override = DESTINATION.get();
-        return override != null && override.player == player ? override.destination : null;
+        if (override != null && override.player == player) return override.destination;
+        if (!player.isDeadOrDying() || player.server.isHardcore()) return null;
+        var choices = choices();
+        if (choices.size() != 1) return null;
+
+        var choice = choices.iterator().next();
+        if (choice == RespawnChoice.SAVED && saved(player, homeland(player)) != null) return null;
+        if (choice == RespawnChoice.ORIGINAL) {
+            var target = originalDestination(player, homeland(player), after);
+            if (target != null) return target;
+        }
+        return worldDestination(player, after);
+    }
+
+    private static DimensionTransition worldDestination(ServerPlayer player, DimensionTransition.PostDimensionTransition after) {
+        return new DimensionTransition(player.server.overworld(), player, after);
+    }
+
+    private static DimensionTransition originalDestination(ServerPlayer player, GlobalPos original,
+                                                           DimensionTransition.PostDimensionTransition after) {
+        if (original == null) return null;
+        var level = player.server.getLevel(original.dimension());
+        if (level == null || !SpawnResolver.safe(level, original.pos())) return null;
+        float yaw = SelectionManager.state(player).getFloat("yaw");
+        return new DimensionTransition(level, Vec3.atBottomCenterOf(original.pos()), Vec3.ZERO, yaw, 0, after);
     }
 
     private static void respawn(ServerPlayer player) {

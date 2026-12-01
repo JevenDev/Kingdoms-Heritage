@@ -17,7 +17,7 @@ public abstract class RespawnDestination {
     private DimensionTransition chooseDestination(ServerPlayer player, boolean keepInventory,
                                                   DimensionTransition.PostDimensionTransition after, Operation<DimensionTransition> original) {
         // vanilla's resolver can consume an anchor before the respawn position event fires
-        var destination = keepInventory ? null : RespawnSelection.destination(player);
+        var destination = keepInventory ? null : RespawnSelection.destination(player, after);
         return destination == null ? original.call(player, keepInventory, after) : destination;
     }
 }

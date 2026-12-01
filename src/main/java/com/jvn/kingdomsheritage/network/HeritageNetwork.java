@@ -7,6 +7,7 @@ import com.jvn.kingdomsheritage.data.CatalogPayload;
 import com.jvn.kingdomsheritage.data.FlowDecision;
 import com.jvn.kingdomsheritage.data.KitShop;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.function.Consumer;
 import net.minecraft.core.GlobalPos;
@@ -23,6 +24,7 @@ public final class HeritageNetwork {
     public static Consumer<Cursor> cursorReceiver = cursor -> {};
     public static Consumer<Boolean> joinReceiver = pending -> {};
     public static Consumer<RespawnOptions> respawnReceiver = options -> {};
+    public static Consumer<RespawnRules> respawnRulesReceiver = rules -> {};
 
     private HeritageNetwork() {}
 
@@ -149,6 +151,14 @@ public final class HeritageNetwork {
 
     public enum RespawnChoice { LIST, WORLD, ORIGINAL, SAVED }
 
+    public record RespawnRules(EnumSet<RespawnChoice> choices) implements CustomPacketPayload {
+        public static final Type<RespawnRules> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(KingdomsHeritage.MOD_ID, "respawn_rules"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RespawnRules> CODEC = StreamCodec.of(
+                (buffer, value) -> buffer.writeEnumSet(value.choices, RespawnChoice.class),
+                buffer -> new RespawnRules(buffer.readEnumSet(RespawnChoice.class)));
+        @Override public Type<RespawnRules> type() { return TYPE; }
+    }
+
     public record RespawnRequest(RespawnChoice choice) implements CustomPacketPayload {
         public static final Type<RespawnRequest> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(KingdomsHeritage.MOD_ID, "respawn_request"));
         public static final StreamCodec<RegistryFriendlyByteBuf, RespawnRequest> CODEC = StreamCodec.of(
@@ -197,5 +207,6 @@ public final class HeritageNetwork {
         optional.playToServer(RespawnRequest.TYPE, RespawnRequest.CODEC, (packet, context) ->
                 RespawnSelection.handle((ServerPlayer) context.player(), packet.choice));
         optional.playToClient(RespawnOptions.TYPE, RespawnOptions.CODEC, (packet, context) -> respawnReceiver.accept(packet));
+        optional.playToClient(RespawnRules.TYPE, RespawnRules.CODEC, (packet, context) -> respawnRulesReceiver.accept(packet));
     }
 }

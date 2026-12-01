@@ -44,6 +44,7 @@ public final class ClientSelection {
                 .registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
         HeritageNetwork.clientReceiver = ClientSelection::receive;
         HeritageNetwork.respawnReceiver = RespawnScreen::receive;
+        HeritageNetwork.respawnRulesReceiver = RespawnScreen::receiveRules;
         HeritageNetwork.joinReceiver = pending -> {
             if (pending) SelectionTransition.join();
             else SelectionTransition.clear();
@@ -476,6 +477,7 @@ public final class ClientSelection {
     }
 
     private static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        RespawnScreen.clearRules();
         ClientSelectionEvents.finish(false, com.jvn.kingdomsheritage.api.SelectionEvent.Reason.DISCONNECTED);
         SelectionMusic.stop();
         // starting an integrated server also fires a logout without a connection

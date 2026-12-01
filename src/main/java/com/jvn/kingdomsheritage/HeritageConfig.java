@@ -26,6 +26,10 @@ public final class HeritageConfig {
     public static final ModConfigSpec.BooleanValue STARTER_KITS_ENABLED;
     public static final ModConfigSpec.BooleanValue EXEMPT_EXISTING_PLAYERS;
     public static final ModConfigSpec.BooleanValue HOMELAND_RESPAWN;
+    public static final ModConfigSpec.BooleanValue RESPAWN_ENABLED;
+    public static final ModConfigSpec.BooleanValue RESPAWN_WORLD_SPAWN;
+    public static final ModConfigSpec.BooleanValue RESPAWN_ORIGINAL_SPAWN;
+    public static final ModConfigSpec.BooleanValue RESPAWN_SAVED_SPAWN;
     public static final ModConfigSpec.IntValue RANDOM_RADIUS;
     public static final ModConfigSpec.IntValue SEARCH_RADIUS;
     public static final ModConfigSpec.IntValue STRUCTURE_SEARCH_RADIUS;
@@ -57,6 +61,16 @@ public final class HeritageConfig {
                 .define("starterKitsEnabled", true);
         EXEMPT_EXISTING_PLAYERS = builder.define("exemptExistingPlayers", true);
         HOMELAND_RESPAWN = builder.define("homelandRespawn", true);
+        builder.push("respawn");
+        RESPAWN_ENABLED = builder.comment("Enable the Heritage respawn picker. If one destination is enabled, the regular Respawn button uses it directly.")
+                .worldRestart().define("enabled", true);
+        RESPAWN_WORLD_SPAWN = builder.comment("Allow the world spawn as a Heritage respawn destination.")
+                .worldRestart().define("worldSpawn", true);
+        RESPAWN_ORIGINAL_SPAWN = builder.comment("Allow the player's original Heritage spawn as a respawn destination.")
+                .worldRestart().define("originalSpawn", true);
+        RESPAWN_SAVED_SPAWN = builder.comment("Allow the player's saved bed, anchor, or other saved spawn.")
+                .worldRestart().define("savedSpawn", true);
+        builder.pop();
         builder.push("screenFlow");
         SCREEN_ORDER = builder.comment("Order overrides within each declared placement, for example examplevr:setup=200. Applied on server startup.")
                 .defineListAllowEmpty("order", List.<String>of(), value -> value instanceof String);

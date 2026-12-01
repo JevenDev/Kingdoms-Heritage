@@ -68,6 +68,7 @@ public final class SelectionManager {
     @SubscribeEvent
     public static void login(PlayerEvent.PlayerLoggedInEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        RespawnSelection.sendRules(player);
         SpawnIntro.release(player);
         CompoundTag state = state(player);
         defaultSpawn(player);
