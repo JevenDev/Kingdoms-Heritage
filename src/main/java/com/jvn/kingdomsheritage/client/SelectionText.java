@@ -45,6 +45,15 @@ final class SelectionText {
         draw(graphics, font, text, center - font.width(text) / 2, y, color);
     }
 
+    static void centeredFitted(GuiGraphics graphics, Font font, Component text, int center, int y, int width, float maxScale, int color) {
+        float scale = Math.min(maxScale, (float) width / Math.max(1, font.width(text)));
+        graphics.pose().pushPose();
+        graphics.pose().translate(center, y, 0);
+        graphics.pose().scale(scale, scale, 1);
+        centered(graphics, font, text, 0, 0, color);
+        graphics.pose().popPose();
+    }
+
     static void centered(GuiGraphics graphics, Font font, FormattedCharSequence text, int center, int y, int color) {
         draw(graphics, font, text, center - font.width(text) / 2, y, color);
     }

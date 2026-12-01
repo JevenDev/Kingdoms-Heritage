@@ -11,61 +11,28 @@ import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.util.Mth;
 
 final class KitCarousel {
-    private static final float RESPONSE = 14;
+    private final CarouselMotion motion = new CarouselMotion();
     private final Map<Integer, Frame> frames = new HashMap<>();
-    private float from;
-    private float velocity;
-    private int selected;
-    private long started;
-    private boolean initialized;
     private int hovered = -1;
-    private double scrollRemainder;
 
     void select(int index, long now) {
-        if (initialized && selected == index) return;
-        Motion current = motion(now);
-        from = initialized ? current.position : index;
-        velocity = initialized ? current.velocity : 0;
-        selected = index;
-        started = now;
-        initialized = true;
+        motion.select(index, now);
     }
 
     int scroll(double delta, int count) {
-        if (Math.signum(delta) != Math.signum(scrollRemainder)) scrollRemainder = 0;
-        scrollRemainder += delta;
-        int steps = (int) scrollRemainder;
-        scrollRemainder -= steps;
-        return Mth.clamp(selected - steps, 0, count - 1);
-    }
-
-    float position(long now) {
-        return motion(now).position;
+        return Mth.clamp(motion.selected() - motion.scrollSteps(delta), 0, count - 1);
     }
 
     boolean moving(long now) {
-        Motion current = motion(now);
-        return current.position != selected || current.velocity != 0;
-    }
-
-    private Motion motion(long now) {
-        // closed-form spring motion keeps retargeting independent of frame rate
-        float elapsed = Math.max(0, (now - started) / 1000F);
-        float offset = from - selected;
-        float coefficient = velocity + RESPONSE * offset;
-        float decay = (float) Math.exp(-RESPONSE * elapsed);
-        float position = selected + (offset + coefficient * elapsed) * decay;
-        float speed = (velocity - RESPONSE * coefficient * elapsed) * decay;
-        if (Math.abs(position - selected) < 0.003F && Math.abs(speed) < 0.04F) return new Motion(selected, 0);
-        return new Motion(position, speed);
+        return motion.moving(now);
     }
 
     int first(long now, int count) {
-        return Mth.clamp(Mth.floor(position(now)) - 2, 0, count - 1);
+        return Mth.clamp(Mth.floor(motion.position(now)) - 2, 0, count - 1);
     }
 
     int last(long now, int count) {
-        return Mth.clamp(Mth.ceil(position(now)) + 2, 0, count - 1);
+        return Mth.clamp(Mth.ceil(motion.position(now)) + 2, 0, count - 1);
     }
 
     void close() {
@@ -80,7 +47,7 @@ final class KitCarousel {
             hovered = -1;
             return;
         }
-        float position = position(now);
+        float position = motion.position(now);
         int first = Math.max(0, Mth.floor(position) - 1);
         int last = Math.min(model.choices().size() - 1, Mth.ceil(position) + 1);
         frames.entrySet().removeIf(entry -> {
@@ -94,12 +61,12 @@ final class KitCarousel {
         var order = IntStream.rangeClosed(first, last).boxed()
                 .sorted(Comparator.comparingDouble((Integer index) -> Math.abs(index - position)).reversed()).toList();
         for (int index : order) {
-            if (!includeSelected && index == selected) continue;
+            if (!includeSelected && index == motion.selected()) continue;
             Pose pose = pose(index, bounds, width, position);
             if (pose.opacity <= 0) continue;
             var tabs = model.shopTabs(index);
             int tabWidth = tabs.width(bounds.getX());
-            if (index == selected && !moving(now)) {
+            if (index == motion.selected() && !moving(now)) {
                 renderCard(graphics, bounds, tabs, tabWidth, () -> drawInventory.render(index, 1));
                 continue;
             }
@@ -107,7 +74,7 @@ final class KitCarousel {
                     bounds.getWidth() + tabWidth, bounds.getHeight());
             Frame frame = frames.computeIfAbsent(index, ignored -> new Frame());
             boolean looking = pose.look > 0;
-            if (index == selected || looking || frame.looking || now - frame.captured >= 120 || frame.captured == 0) {
+            if (index == motion.selected() || looking || frame.looking || now - frame.captured >= 120 || frame.captured == 0) {
                 frame.preview.capture(graphics, captureBounds,
                         () -> renderCard(graphics, bounds, tabs, tabWidth, () -> drawInventory.render(index, pose.look)));
                 frame.captured = now;
@@ -118,7 +85,7 @@ final class KitCarousel {
             frame.rendered = now;
             float opacity = Math.min(1, pose.opacity + frame.hover * 0.2F) * visibility;
             frame.preview.draw(graphics, captureBounds, pose.x - tabWidth * pose.scale, pose.y, pose.scale, 0, opacity);
-            if (index != selected) {
+            if (index != motion.selected()) {
                 var font = Minecraft.getInstance().font;
                 var name = DefinitionJson.component(model.choices().get(index), "title");
                 int textWidth = Math.max(1, Math.round(bounds.getWidth() * pose.scale) - 8);
@@ -149,7 +116,7 @@ final class KitCarousel {
     }
 
     int hit(Rect2i bounds, int width, int count, double x, double y, long now) {
-        float position = position(now);
+        float position = motion.position(now);
         int first = Math.max(0, Mth.floor(position) - 1);
         int last = Math.min(count - 1, Mth.ceil(position) + 1);
         var order = IntStream.rangeClosed(first, last).boxed()
@@ -158,7 +125,7 @@ final class KitCarousel {
             Pose pose = pose(index, bounds, width, position);
             if (pose.opacity > 0 && x >= pose.x && x < pose.x + bounds.getWidth() * pose.scale
                     && y >= pose.y && y < pose.y + bounds.getHeight() * pose.scale) {
-                return index == selected ? -1 : index;
+                return index == motion.selected() ? -1 : index;
             }
         }
         return -1;
@@ -179,8 +146,6 @@ final class KitCarousel {
     interface PreviewRenderer {
         void render(int index, float look);
     }
-
-    private record Motion(float position, float velocity) {}
 
     private record Pose(float x, float y, float scale, float opacity, float look) {}
 

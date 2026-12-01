@@ -7,6 +7,7 @@
     "LevelStructureCheck",
     "StoredStructureStarts",
     "SelectionPacketGuard",
+    "RespawnDestination",
     "CinematicMovementGuard",
     "GrandTeleportTransition",
     "KitEquipmentUpdates"
@@ -16,6 +17,7 @@
     "InventoryButtonAction",
     "InventoryButtonSprites",
     "SelectionScreenBackground",
+    "DeathScreenRespawnButton",
     "SelectionGuiScaleOverride",
     "KitPreviewRotation",
     "KitPreviewEntity",

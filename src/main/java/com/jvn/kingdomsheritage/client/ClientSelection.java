@@ -43,6 +43,7 @@ public final class ClientSelection {
         ModList.get().getModContainerById(KingdomsHeritage.MOD_ID).orElseThrow()
                 .registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
         HeritageNetwork.clientReceiver = ClientSelection::receive;
+        HeritageNetwork.respawnReceiver = RespawnScreen::receive;
         HeritageNetwork.joinReceiver = pending -> {
             if (pending) SelectionTransition.join();
             else SelectionTransition.clear();

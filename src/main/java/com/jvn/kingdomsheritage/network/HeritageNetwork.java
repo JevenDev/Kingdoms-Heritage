@@ -1,6 +1,7 @@
 package com.jvn.kingdomsheritage.network;
 
 import com.jvn.kingdomsheritage.KingdomsHeritage;
+import com.jvn.kingdomsheritage.server.RespawnSelection;
 import com.jvn.kingdomsheritage.server.SelectionManager;
 import com.jvn.kingdomsheritage.data.CatalogPayload;
 import com.jvn.kingdomsheritage.data.FlowDecision;
@@ -8,6 +9,7 @@ import com.jvn.kingdomsheritage.data.KitShop;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -20,6 +22,7 @@ public final class HeritageNetwork {
     public static Consumer<String> clientReceiver = json -> {};
     public static Consumer<Cursor> cursorReceiver = cursor -> {};
     public static Consumer<Boolean> joinReceiver = pending -> {};
+    public static Consumer<RespawnOptions> respawnReceiver = options -> {};
 
     private HeritageNetwork() {}
 
@@ -144,6 +147,30 @@ public final class HeritageNetwork {
         @Override public Type<FlowAction> type() { return TYPE; }
     }
 
+    public enum RespawnChoice { LIST, WORLD, ORIGINAL, SAVED }
+
+    public record RespawnRequest(RespawnChoice choice) implements CustomPacketPayload {
+        public static final Type<RespawnRequest> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(KingdomsHeritage.MOD_ID, "respawn_request"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RespawnRequest> CODEC = StreamCodec.of(
+                (buffer, value) -> buffer.writeEnum(value.choice),
+                buffer -> new RespawnRequest(buffer.readEnum(RespawnChoice.class)));
+        @Override public Type<RespawnRequest> type() { return TYPE; }
+    }
+
+    public record RespawnOptions(GlobalPos world, GlobalPos original, GlobalPos saved, boolean rejected) implements CustomPacketPayload {
+        public static final Type<RespawnOptions> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(KingdomsHeritage.MOD_ID, "respawn_options"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RespawnOptions> CODEC = StreamCodec.of(
+                (buffer, value) -> {
+                    GlobalPos.STREAM_CODEC.encode(buffer, value.world);
+                    buffer.writeNullable(value.original, GlobalPos.STREAM_CODEC::encode);
+                    buffer.writeNullable(value.saved, GlobalPos.STREAM_CODEC::encode);
+                    buffer.writeBoolean(value.rejected);
+                }, buffer -> new RespawnOptions(GlobalPos.STREAM_CODEC.decode(buffer),
+                        buffer.readNullable(GlobalPos.STREAM_CODEC::decode), buffer.readNullable(GlobalPos.STREAM_CODEC::decode),
+                        buffer.readBoolean()));
+        @Override public Type<RespawnOptions> type() { return TYPE; }
+    }
+
     public static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("15");
         registrar.playToServer(IntroReady.TYPE, IntroReady.CODEC, (packet, context) ->
@@ -165,6 +192,10 @@ public final class HeritageNetwork {
                 SelectionManager.review((ServerPlayer) context.player(), packet));
         registrar.playToServer(ReviewDecision.TYPE, ReviewDecision.CODEC, (packet, context) ->
                 SelectionManager.reviewDecision((ServerPlayer) context.player(), packet));
-        registrar.optional().playToClient(JoinState.TYPE, JoinState.CODEC, (packet, context) -> joinReceiver.accept(packet.pending));
+        var optional = registrar.optional();
+        optional.playToClient(JoinState.TYPE, JoinState.CODEC, (packet, context) -> joinReceiver.accept(packet.pending));
+        optional.playToServer(RespawnRequest.TYPE, RespawnRequest.CODEC, (packet, context) ->
+                RespawnSelection.handle((ServerPlayer) context.player(), packet.choice));
+        optional.playToClient(RespawnOptions.TYPE, RespawnOptions.CODEC, (packet, context) -> respawnReceiver.accept(packet));
     }
 }

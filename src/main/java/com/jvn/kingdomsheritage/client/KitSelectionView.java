@@ -550,12 +550,8 @@ final class KitSelectionView {
                 center, titleY, opacity | 0xffffff);
         if (showNotice) {
             int available = Math.max(1, 2 * Math.min(center, screen.width - center) - 16);
-            float scale = Math.min(1F, (float) available / Math.max(1, font.width(notice)));
-            graphics.pose().pushPose();
-            graphics.pose().translate(center, Math.max(titleY + font.lineHeight, noticeY), 0);
-            graphics.pose().scale(scale, scale, 1);
-            SelectionText.centered(graphics, font, notice, 0, 0, opacity | 0xf2cd83);
-            graphics.pose().popPose();
+            SelectionText.centeredFitted(graphics, font, notice, center, Math.max(titleY + font.lineHeight, noticeY),
+                    available, 1F, opacity | 0xf2cd83);
         }
         if (budget != null && budgetY >= 0) {
             var summary = budget.copy().withStyle(style -> style.withColor(0xf2cd83));

@@ -29,10 +29,13 @@ final class SelectionControls {
     }
 
     static Button disconnect(int screenHeight, boolean duringTransition) {
-        Component message = Component.translatable("menu.disconnect");
+        return cornerArrow(screenHeight, Component.translatable("menu.disconnect"), ClientSelection::disconnect, duringTransition);
+    }
+
+    static Button cornerArrow(int screenHeight, Component message, Runnable action, boolean duringTransition) {
         var button = new Button(8, screenHeight - 29, 31, 21, message,
                 ignored -> {
-                    ClientSelection.disconnect();
+                    action.run();
                     SelectionSounds.CLICK.play();
                 }, narration -> narration.get()) {
             private boolean highlighted;
@@ -76,12 +79,14 @@ final class SelectionControls {
             @Override
             protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
                 boolean bright = available == null ? active : available.getAsBoolean();
+                updateHoverSound(bright);
                 float brightness = bright ? 1 : 0.35F;
+                float scale = Math.min(getWidth(), getHeight()) / 32F;
                 RenderSystem.enableBlend();
                 graphics.setColor(brightness, brightness, brightness, alpha);
                 graphics.pose().pushPose();
-                graphics.pose().translate(getX(), getY(), 0);
-                graphics.pose().scale(getWidth() / 32F, getHeight() / 32F, 1);
+                graphics.pose().translate(getX() + getWidth() / 2F - 16 * scale, getY() + getHeight() / 2F - 16 * scale, 0);
+                graphics.pose().scale(scale, scale, 1);
                 if (vertical) {
                     graphics.pose().translate(16, 16, 0);
                     graphics.pose().mulPose(Axis.ZP.rotationDegrees(90));
@@ -110,11 +115,15 @@ final class SelectionControls {
 
         @Override
         protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-            boolean hover = active && alpha * 255 >= 4 && isHovered();
-            if (hover && !hovered && !SelectionTransition.active()) SelectionSounds.HOVER.play();
-            hovered = hover;
+            updateHoverSound(true);
             if (alpha * 255 < 4) return;
             super.renderWidget(graphics, mouseX, mouseY, partialTick);
+        }
+
+        protected final void updateHoverSound(boolean enabled) {
+            boolean hover = enabled && active && alpha * 255 >= 4 && isHovered();
+            if (hover && !hovered && !SelectionTransition.active()) SelectionSounds.HOVER.play();
+            hovered = hover;
         }
 
         @Override
