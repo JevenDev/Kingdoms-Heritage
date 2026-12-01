@@ -39,7 +39,7 @@ final class SelectionTransition {
     private static long started;
     private static float from;
     private static Runnable onBlack;
-    private static Runnable onTerrainReady;
+    private static Runnable onIntroFinished;
     private static Button disconnect;
     private static ResourceLocation dimension;
     private static BlockPos destination;
@@ -154,7 +154,7 @@ final class SelectionTransition {
         phase = Phase.FINISHING_INTRO;
         from = 1;
         started = Util.getMillis();
-        onTerrainReady = finish;
+        onIntroFinished = finish;
         minecraft.setScreen(new ArrivalScreen());
     }
 
@@ -182,9 +182,9 @@ final class SelectionTransition {
             return;
         }
         if (phase == Phase.FINISHING_INTRO) {
-            if (nearbyTerrainReady(minecraft)) {
-                Runnable finish = onTerrainReady;
-                onTerrainReady = null;
+            if (Util.getMillis() - started >= ARRIVAL_TIMEOUT_MILLIS || nearbyTerrainReady(minecraft)) {
+                Runnable finish = onIntroFinished;
+                onIntroFinished = null;
                 finish.run();
                 revealArrival();
             }
@@ -223,7 +223,7 @@ final class SelectionTransition {
         phase = Phase.IDLE;
         from = 0;
         onBlack = null;
-        onTerrainReady = null;
+        onIntroFinished = null;
         disconnect = null;
         dimension = null;
         destination = null;
