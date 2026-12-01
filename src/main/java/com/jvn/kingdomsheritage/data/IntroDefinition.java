@@ -280,6 +280,10 @@ public record IntroDefinition(Component text, Component subtitle, boolean title,
     }
 
     public JsonObject json(HolderLookup.Provider registries) {
+        return json(registries, true);
+    }
+
+    public JsonObject json(HolderLookup.Provider registries, boolean includePauses) {
         JsonObject json = new JsonObject();
         json.add("text", com.google.gson.JsonParser.parseString(Component.Serializer.toJson(text, registries)));
         json.add("subtitle", com.google.gson.JsonParser.parseString(Component.Serializer.toJson(subtitle, registries)));
@@ -300,7 +304,7 @@ public record IntroDefinition(Component text, Component subtitle, boolean title,
         json.addProperty("bar_transition_ticks", barTransitionTicks);
         json.addProperty("bar_height", barHeight);
         if (timeline != null) json.add("timeline", timeline.json());
-        if (scene != null) json.add("scene", scene.json());
+        if (scene != null) json.add("scene", scene.json(includePauses));
         else if (!inheritScene) json.add("scene", JsonNull.INSTANCE);
         dialogue.write(json);
         json.addProperty("title_position", titlePosition.name().toLowerCase(Locale.ROOT));

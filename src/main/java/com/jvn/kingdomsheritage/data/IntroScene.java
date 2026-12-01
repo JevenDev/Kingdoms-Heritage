@@ -149,7 +149,7 @@ public record IntroScene(ResourceLocation animationFile, String clip, int durati
         return (int) ticks;
     }
 
-    JsonObject json() {
+    JsonObject json(boolean includePauses) {
         JsonObject json = new JsonObject();
         json.addProperty("animation_file", animationFile.toString());
         json.addProperty("clip", clip);
@@ -159,7 +159,7 @@ public record IntroScene(ResourceLocation animationFile, String clip, int durati
         if (smoothCameraReturn) json.addProperty("smooth_camera_return", true);
         if (firstPersonHideTorsoAtTick != null) json.addProperty("first_person_hide_torso_at_tick", firstPersonHideTorsoAtTick);
         if (firstPersonHideArmsWithTorso) json.addProperty("first_person_hide_arms_with_torso", true);
-        if (!pauses.isEmpty()) {
+        if (includePauses && !pauses.isEmpty()) {
             var serialized = new JsonArray();
             boolean legacy = pauses.stream().allMatch(pause -> pause.key().equals(Pause.DEFAULT_KEY) && pause.prompt() == null);
             if (legacy) {

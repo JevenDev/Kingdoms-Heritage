@@ -31,6 +31,9 @@ final class CinematicScene {
     private static final float PIXEL = 1F / 16;
     private final IntroScene scene;
     private final SceneClip clip;
+    private final SceneClip.Hold skippedHold;
+    private final int animationTicks;
+    private final int playbackTicks;
     private int age;
     private int nextWait;
     private boolean waiting;
@@ -42,15 +45,19 @@ final class CinematicScene {
     private final Quaternionf viewFromRig = new Quaternionf();
     private final Quaternionf rigToWorld = new Quaternionf();
 
-    CinematicScene(IntroScene scene, SceneClip clip) {
+    CinematicScene(IntroScene scene, SceneClip clip, boolean automaticWakeUp) {
         this.scene = scene;
         this.clip = clip;
+        skippedHold = automaticWakeUp ? clip.joinHold() : null;
+        int skippedTicks = skippedHold == null ? 0 : skippedHold.duration();
+        animationTicks = scene.durationTicks() - skippedTicks;
+        playbackTicks = scene.playbackTicks() - skippedTicks;
     }
 
-    void start(Minecraft minecraft) {
+    void start(Minecraft minecraft, boolean restorePerspective) {
         previousCameraType = minecraft.options.getCameraType();
         sceneCameraType = cameraType(scene.perspective());
-        exitCameraType = cameraType(scene.exitPerspective());
+        exitCameraType = restorePerspective ? previousCameraType : cameraType(scene.exitPerspective());
         minecraft.options.setCameraType(sceneCameraType);
     }
 
@@ -76,8 +83,9 @@ final class CinematicScene {
     boolean firstPerson() { return sceneCameraType.isFirstPerson(); }
 
     IntroScene.Pause currentPause() { return waiting ? scene.pauses().get(nextWait) : null; }
-    boolean animating() { return age < scene.durationTicks(); }
-    boolean finished() { return age >= scene.playbackTicks(); }
+    boolean animating() { return age < animationTicks; }
+    boolean finished() { return age >= playbackTicks; }
+    int playbackTicks() { return playbackTicks; }
 
     boolean tick() {
         if (waiting || finished()) return false;
@@ -94,8 +102,9 @@ final class CinematicScene {
 
     float elapsed(float partialTick) {
         if (waiting) return age;
-        float next = nextWait < scene.pauses().size() ? scene.pauses().get(nextWait).tick() : scene.durationTicks();
-        return Math.min(age + partialTick, Math.max(age, next));
+        float next = nextWait < scene.pauses().size() ? scene.pauses().get(nextWait).tick() : animationTicks;
+        float ticks = Math.min(age + partialTick, Math.max(age, next));
+        return skippedHold != null && ticks >= skippedHold.start() ? ticks + skippedHold.duration() : ticks;
     }
 
     CameraPose camera(LocalPlayer player, Vec3 eye, float yaw, float pitch, float roll, float ticks, float partialTick) {
@@ -124,8 +133,7 @@ final class CinematicScene {
             return null;
         }
         if (returnFrom == null || finished()) return null;
-        float fraction = (age - scene.durationTicks() + (paused ? 0 : partialTick))
-                / (scene.playbackTicks() - scene.durationTicks());
+        float fraction = (age - animationTicks + (paused ? 0 : partialTick)) / (playbackTicks - animationTicks);
         if (fraction <= 0) return returnFrom;
         if (fraction >= 1) return null;
 

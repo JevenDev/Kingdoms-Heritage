@@ -25,6 +25,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.TickTask;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
 import net.minecraft.world.entity.player.Player;
@@ -73,13 +74,13 @@ public final class SelectionManager {
         CompoundTag state = state(player);
         defaultSpawn(player);
         if (state.getBoolean("complete")) {
-            sendJoinState(player, false);
+            resumeOnJoin(player);
             return;
         }
         if (!state.getBoolean("pending") && !state.getBoolean("reset") && HeritageConfig.EXEMPT_EXISTING_PLAYERS.get()
                 && player.getStats().getValue(Stats.CUSTOM.get(Stats.PLAY_TIME)) > 0) {
             state.putBoolean("complete", true);
-            sendJoinState(player, false);
+            resumeOnJoin(player);
             return;
         }
         if (!state.getBoolean("pending")) {
@@ -110,6 +111,11 @@ public final class SelectionManager {
             state.putLong("default_spawn", position.asLong());
         }
         return BlockPos.of(state.getLong("default_spawn"));
+    }
+
+    private static void resumeOnJoin(ServerPlayer player) {
+        sendJoinState(player, false);
+        if (HeritageConfig.WAKE_UP_ON_JOIN.get()) SpawnIntro.playWakeUp(player);
     }
 
     private static void sendJoinState(ServerPlayer player, boolean pending) {
@@ -666,12 +672,20 @@ public final class SelectionManager {
 
     @SubscribeEvent
     public static void respawn(PlayerEvent.PlayerRespawnEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) SpawnIntro.release(player);
-        if (event.getEntity() instanceof ServerPlayer player && pending(player)) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        SpawnIntro.release(player);
+        if (pending(player)) {
             SelectionParty.remove(player);
             SelectionSteps.remove(player);
             SelectionSession.remove(player.getUUID());
             hold(player);
+        } else if (!event.isEndConquered() && !player.server.isHardcore() && HeritageConfig.WAKE_UP_ON_RESPAWN.get()) {
+            // respawn mods can teleport the new player after the vanilla respawn call returns
+            player.server.tell(new TickTask(player.server.getTickCount(), () -> {
+                if (player.server.getPlayerList().getPlayer(player.getUUID()) == player && !player.isSpectator()) {
+                    SpawnIntro.playWakeUp(player);
+                }
+            }));
         }
     }
 

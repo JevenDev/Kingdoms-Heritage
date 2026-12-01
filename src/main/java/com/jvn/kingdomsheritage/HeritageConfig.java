@@ -25,6 +25,8 @@ public final class HeritageConfig {
     public static final ModConfigSpec.EnumValue<InventoryPolicy> INVENTORY_POLICY;
     public static final ModConfigSpec.BooleanValue STARTER_KITS_ENABLED;
     public static final ModConfigSpec.BooleanValue EXEMPT_EXISTING_PLAYERS;
+    public static final ModConfigSpec.BooleanValue WAKE_UP_ON_JOIN;
+    public static final ModConfigSpec.BooleanValue WAKE_UP_ON_RESPAWN;
     public static final ModConfigSpec.BooleanValue HOMELAND_RESPAWN;
     public static final ModConfigSpec.BooleanValue RESPAWN_ENABLED;
     public static final ModConfigSpec.BooleanValue RESPAWN_WORLD_SPAWN;
@@ -60,6 +62,10 @@ public final class HeritageConfig {
                 .worldRestart()
                 .define("starterKitsEnabled", true);
         EXEMPT_EXISTING_PLAYERS = builder.define("exemptExistingPlayers", true);
+        WAKE_UP_ON_JOIN = builder.comment("Play the wake-up cinematic when returning to a world or server.")
+                .define("wakeUpOnJoin", false);
+        WAKE_UP_ON_RESPAWN = builder.comment("Play the wake-up cinematic after respawning from death.")
+                .define("wakeUpOnRespawn", false);
         HOMELAND_RESPAWN = builder.define("homelandRespawn", true);
         builder.push("respawn");
         RESPAWN_ENABLED = builder.comment("Enable the Heritage respawn picker. If one destination is enabled, the regular Respawn button uses it directly.")

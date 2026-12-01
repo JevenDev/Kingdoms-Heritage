@@ -73,7 +73,7 @@ public final class ClientSelection {
         JsonObject next = JsonParser.parseString(json).getAsJsonObject();
         if (next.has("cinematic")) {
             if (next.has("intro")) {
-                Minecraft.getInstance().setScreen(null);
+                if (!next.has("join_wake_up")) Minecraft.getInstance().setScreen(null);
                 SpawnIntroOverlay.start(next);
             } else SpawnIntroOverlay.clear();
         } else if (next.has("end_arrival")) {

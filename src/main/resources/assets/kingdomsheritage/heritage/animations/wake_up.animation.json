@@ -3,6 +3,7 @@
   "animations": {
     "animation.heritage.wake_up": {
       "animation_length": 4.1,
+      "join_hold_ticks": [35, 41],
       "bones": {
         "camera": {
           "position": {

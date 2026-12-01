@@ -71,6 +71,7 @@ public final class SpawnIntroOverlay {
     private static int nextBlip;
     private static boolean ready;
     private static boolean standalone;
+    private static boolean automaticWakeUp;
     private static boolean reducedMotion;
 
     private SpawnIntroOverlay() {}
@@ -88,11 +89,13 @@ public final class SpawnIntroOverlay {
     static void start(JsonObject message) {
         clear();
         standalone = message.has("cinematic");
-        reducedMotion = !standalone && HeritageConfig.REDUCED_MOTION.get();
+        automaticWakeUp = message.has("join_wake_up");
+        reducedMotion = (!standalone || automaticWakeUp) && HeritageConfig.REDUCED_MOTION.get();
         intro = IntroDefinition.parse(message.getAsJsonObject("intro"));
         if (!reducedMotion && intro.scene() != null) {
             try {
-                scene = new CinematicScene(intro.scene(), SceneClip.load(Minecraft.getInstance().getResourceManager(), intro.scene()));
+                var clip = SceneClip.load(Minecraft.getInstance().getResourceManager(), intro.scene());
+                scene = new CinematicScene(intro.scene(), clip, automaticWakeUp);
             } catch (IOException | JsonParseException | IllegalArgumentException error) {
                 KingdomsHeritage.LOGGER.warn("Could not load Heritage scene {}: {}", intro.scene().asset(), error.getMessage());
             }
@@ -101,6 +104,7 @@ public final class SpawnIntroOverlay {
         barSlant = IntroCinematicBars.sampleSlant(token, intro.barStyle());
         JsonObject locations = message.getAsJsonObject("locations");
         dimension = ResourceLocation.parse(locations.get("dimension").getAsString());
+        if (automaticWakeUp) return;
         var context = DialogueText.context(message);
         var resolved = intro.dialogue().resolve(intro.text(), intro.subtitle(), context, DialogueText::key);
         var playback = DialoguePlayback.create(net.minecraft.network.chat.Component.empty().append(resolved.text()).append("\n").append(resolved.subtitle()));
@@ -128,7 +132,7 @@ public final class SpawnIntroOverlay {
     public static boolean active() { return intro != null; }
     static boolean hidesHud() {
         if (sceneReady() || reducedMotion && showContinuePrompt()) return true;
-        if (!active() || !intro.cinematicBars() || !intro.hideHudDuringBars()) return false;
+        if (!active() || automaticWakeUp || !intro.cinematicBars() || !intro.hideHudDuringBars()) return false;
         var timing = intro.timeline();
         return timing == null || age >= timing.barStartTicks()
                 && age < timing.barStartTicks() + timing.barEnterTicks() + timing.barHoldTicks() + timing.barExitTicks();
@@ -149,10 +153,10 @@ public final class SpawnIntroOverlay {
         }
         if (minecraft.isPaused() || minecraft.screen instanceof ReceivingLevelScreen
                 || !ready && !standalone && !SelectionTransition.terrainReady()) return;
-        int overlayDuration = intro.overlayDurationTicks(revealTicks);
+        int overlayDuration = automaticWakeUp ? intro.blackHoldTicks() + intro.fadeFromBlackTicks() : intro.overlayDurationTicks(revealTicks);
         if (!ready) {
-            if (scene != null) scene.start(minecraft);
-            int duration = scene == null ? overlayDuration : intro.durationTicks(revealTicks);
+            if (scene != null) scene.start(minecraft, automaticWakeUp);
+            int duration = scene == null ? overlayDuration : Math.max(overlayDuration, scene.playbackTicks());
             PacketDistributor.sendToServer(new HeritageNetwork.IntroReady(token, duration));
             ready = true;
         }
@@ -160,7 +164,7 @@ public final class SpawnIntroOverlay {
         if (showContinuePrompt() && continuePromptTicks < CONTINUE_PROMPT_FADE_TICKS) continuePromptTicks++;
         if (age < overlayDuration) {
             age++;
-            if (age >= intro.textStartTicks()) blip(minecraft, visible(age - intro.textStartTicks()));
+            if (!automaticWakeUp && age >= intro.textStartTicks()) blip(minecraft, visible(age - intro.textStartTicks()));
             if (reducedMotion && age == overlayDuration && currentPause() != null) {
                 PacketDistributor.sendToServer(new HeritageNetwork.IntroWait(token, true));
             }
@@ -218,7 +222,7 @@ public final class SpawnIntroOverlay {
         age = layoutWidth = lastAudible = 0;
         continuePromptTicks = reducedPauseIndex = 0;
         nextBlip = 3;
-        ready = standalone = reducedMotion = false;
+        ready = standalone = automaticWakeUp = reducedMotion = false;
     }
 
     static int visible(float ticks) {
@@ -329,7 +333,7 @@ public final class SpawnIntroOverlay {
         float elapsed = overlayElapsed(partialTick);
         int black = Math.round(255 * (1 - worldReveal(elapsed)));
         if (black > 0) graphics.fill(0, 0, width, height, black << 24);
-        if (!ready) return;
+        if (!ready || automaticWakeUp) return;
         if (intro.cinematicBars()) {
             var timing = intro.timeline();
             float visibility = timing == null
@@ -447,7 +451,7 @@ public final class SpawnIntroOverlay {
     }
 
     private static boolean showContinuePrompt() {
-        return ready && age >= intro.overlayDurationTicks(revealTicks) && currentPause() != null;
+        return ready && !automaticWakeUp && age >= intro.overlayDurationTicks(revealTicks) && currentPause() != null;
     }
 
     private static boolean awaitingContinueInput() {

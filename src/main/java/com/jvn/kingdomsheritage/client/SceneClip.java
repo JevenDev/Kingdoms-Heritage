@@ -13,10 +13,14 @@ import net.minecraft.util.GsonHelper;
 import net.minecraft.world.phys.Vec3;
 
 record SceneClip(SceneClip.Track camera, SceneClip.Track head, SceneClip.Track body, SceneClip.Track leftArm,
-                 SceneClip.Track rightArm, SceneClip.Track leftLeg, SceneClip.Track rightLeg) {
+                 SceneClip.Track rightArm, SceneClip.Track leftLeg, SceneClip.Track rightLeg, SceneClip.Hold joinHold) {
     private static final int MAX_KEYS = 2048;
 
     record Pose(Vec3 position, Vec3 rotation) {}
+
+    record Hold(int start, int end) {
+        int duration() { return end - start; }
+    }
 
     record Track(Channel position, Channel rotation) {
         boolean animated() { return !position.keys.isEmpty() || rotates(); }
@@ -57,7 +61,19 @@ record SceneClip(SceneClip.Track camera, SceneClip.Track head, SceneClip.Track b
         int duration = scene.durationTicks();
         return new SceneClip(track(bones, "camera", duration), track(bones, "head", duration), track(bones, "body", duration),
                 track(bones, "left_arm", duration), track(bones, "right_arm", duration),
-                track(bones, "left_leg", duration), track(bones, "right_leg", duration));
+                track(bones, "left_leg", duration), track(bones, "right_leg", duration), joinHold(clip, duration));
+    }
+
+    private static Hold joinHold(JsonObject clip, int duration) {
+        if (!clip.has("join_hold_ticks")) return null;
+        var ticks = GsonHelper.getAsJsonArray(clip, "join_hold_ticks");
+        if (ticks.size() != 2) throw new IllegalArgumentException("join_hold_ticks requires a start and end tick");
+        double start = number(ticks.get(0), "join hold start");
+        double end = number(ticks.get(1), "join hold end");
+        if (start != Math.rint(start) || end != Math.rint(end) || start < 0 || start >= end || end >= duration) {
+            throw new IllegalArgumentException("join_hold_ticks must contain increasing whole ticks within the clip");
+        }
+        return new Hold((int) start, (int) end);
     }
 
     private static Track track(JsonObject bones, String name, int duration) {

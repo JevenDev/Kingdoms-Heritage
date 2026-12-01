@@ -1,6 +1,7 @@
 package com.jvn.kingdomsheritage.server;
 
 import com.google.gson.JsonObject;
+import com.jvn.kingdomsheritage.KingdomsHeritage;
 import com.jvn.kingdomsheritage.api.DialogueContext;
 import com.jvn.kingdomsheritage.api.HeritageDialogue;
 import com.jvn.kingdomsheritage.compat.GrandTeleportCompat;
@@ -41,6 +42,7 @@ public final class SpawnIntro {
             return pausedAt < 0 && now >= deadline;
         }
     }
+    private static final ResourceLocation WAKE_UP = ResourceLocation.fromNamespaceAndPath(KingdomsHeritage.MOD_ID, "wake_up");
     private static final String GRAVITY_KEY = "kingdomsheritage_intro_no_gravity";
     private static final Map<UUID, Hold> HOLDS = new HashMap<>();
 
@@ -89,20 +91,30 @@ public final class SpawnIntro {
                 .map(holder -> holder.is(net.minecraft.tags.TagKey.create(Registries.STRUCTURE, spawn.target()))).orElse(false);
     }
 
+    static void playWakeUp(ServerPlayer player) {
+        var intro = HeritageCatalog.cinematics().get(WAKE_UP);
+        if (intro != null && intro.scene() != null) play(player, intro, new DialogueContext(Map.of(), Map.of()), true);
+    }
+
     public static boolean play(ServerPlayer player, IntroDefinition intro, DialogueContext context) {
+        return play(player, intro, context, false);
+    }
+
+    private static boolean play(ServerPlayer player, IntroDefinition intro, DialogueContext context, boolean automaticWakeUp) {
         requireServerThread(player);
         if (!player.isAlive() || !player.connection.isAcceptingMessages() || SelectionManager.pending(player) || playing(player)) return false;
-        JsonObject definition = intro.json(player.registryAccess());
+        JsonObject definition = intro.json(player.registryAccess(), !automaticWakeUp);
         IntroDefinition validated = IntroDefinition.parse(definition);
         var base = context.with("player", player.getName(), player.getGameProfile().getName());
         var dialogue = HeritageDialogue.context(player, SelectionLifecycle.snapshot(player), base);
         JsonObject message = new JsonObject();
         message.addProperty("cinematic", true);
+        if (automaticWakeUp) message.addProperty("join_wake_up", true);
         message.add("intro", definition);
         message.addProperty("token", UUID.randomUUID().toString());
         message.add("locations", locations(null, player.serverLevel(), player.blockPosition()));
         message.add("dialogue_context", dialogue.json());
-        player.closeContainer();
+        if (!automaticWakeUp || player.containerMenu != player.inventoryMenu) player.closeContainer();
         begin(player, validated, message);
         return true;
     }
