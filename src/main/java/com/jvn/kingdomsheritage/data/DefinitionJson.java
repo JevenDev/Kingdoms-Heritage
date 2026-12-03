@@ -64,7 +64,7 @@ public final class DefinitionJson {
     public static Component message(JsonObject json, String field, HolderLookup.Provider registries) {
         return json.has(field + "_component") ? Component.Serializer.fromJson(
                 json.get(field + "_component").getAsString(), registries)
-                : Component.literal(json.has(field) ? json.get(field).getAsString() : "");
+                : component(json, field);
     }
 
     public static List<String> ids(JsonObject json, String key, boolean tags) {

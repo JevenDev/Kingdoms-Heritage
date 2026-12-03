@@ -391,7 +391,7 @@ final class KitShopScreen extends Screen {
             tab.active = tab.visible && available;
             if (!tab.visible || !refresh) continue;
             tab.index = index;
-            Component name = index == 0 ? text("all_sections") : Component.literal(shop.sections().get(index - 1).name());
+            Component name = index == 0 ? text("all_sections") : shop.sections().get(index - 1).displayName();
             if (!name.equals(tab.getMessage())) {
                 tab.setMessage(name);
                 tab.setTooltip(Tooltip.create(name));

@@ -1,5 +1,6 @@
 {
   "title": "Adventurer",
+  "title_key": "heritage.kingdomsheritage.kits.adventurer.title",
   "order": 20,
   "items": [
     {

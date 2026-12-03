@@ -51,7 +51,7 @@ public final class EquipmentCompat {
                 throw new HeritageException("equipment", "Unavailable equipment slot: %s", entry.inventory() + "/" + entry.slot() + "/" + entry.index());
             }
             if (COSMETIC_ARMOR.equals(entry.inventory()) && !entry.stack().canEquip(ARMOR_SLOTS.get(entry.index()), player)) {
-                throw new HeritageException("equipment", "Item does not fit cosmetic armor slot: %s",
+                throw new HeritageException("cosmetic_armor_slot", "Item does not fit cosmetic armor slot: %s",
                         ARMOR_SLOTS.get(entry.index()).getName());
             }
         }

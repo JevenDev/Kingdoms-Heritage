@@ -2,7 +2,6 @@ package com.jvn.kingdomsheritage.client;
 
 import com.google.gson.JsonObject;
 import com.jvn.kingdomsheritage.api.DialogueContext;
-import java.util.Locale;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
@@ -32,9 +31,8 @@ public final class DialogueText {
         String kind = locations.has("structure") ? "structure" : "biome";
         String id = locations.has(kind) ? locations.get(kind).getAsString() : "";
         if (!id.isEmpty() && kind.equals("structure")) id = structure(ResourceLocation.parse(id)).toString();
-        String name = IntroText.location(id.isEmpty() ? "structure" : kind, id).getString().trim().toLowerCase(Locale.ROOT);
-        if (name.startsWith("the ") || name.startsWith("a ") || name.startsWith("an ")) return Component.literal(name);
-        return Component.translatable("screen.kingdomsheritage.review_place", Component.literal(name));
+        var name = IntroText.location(id.isEmpty() ? "structure" : kind, id);
+        return Component.translatable("screen.kingdomsheritage.review_place", name);
     }
 
     private static ResourceLocation structure(ResourceLocation id) {

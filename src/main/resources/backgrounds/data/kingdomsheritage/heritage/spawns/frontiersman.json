@@ -11,8 +11,14 @@
   ],
   "target": "minecraft:plains",
   "intro": {
-    "text": "You woke up in a {biome}...",
-    "subtitle": "... How did you get here?",
+    "text": {
+      "translate": "intro.kingdomsheritage.arrival_biome",
+      "fallback": "You woke up in a {biome}..."
+    },
+    "subtitle": {
+      "translate": "intro.kingdomsheritage.arrival_question",
+      "fallback": "... How did you get here?"
+    },
     "title_position": "left_center",
     "subtitle_position": "right_center",
     "title_coordinates": {

@@ -1,5 +1,6 @@
 {
   "title": "BYO",
+  "title_key": "heritage.kingdomsheritage.kits.byo.title",
   "order": 30,
   "shop": {
     "budget": 32,
@@ -8,16 +9,19 @@
       {
         "id": "tools",
         "name": "Tools",
+        "name_key": "heritage.kingdomsheritage.kits.byo.shop.tools",
         "icon": "minecraft:iron_pickaxe"
       },
       {
         "id": "food",
         "name": "Food",
+        "name_key": "heritage.kingdomsheritage.kits.byo.shop.food",
         "icon": "minecraft:bread"
       },
       {
         "id": "armor",
         "name": "Armor",
+        "name_key": "heritage.kingdomsheritage.kits.byo.shop.armor",
         "icon": "minecraft:iron_chestplate"
       }
     ],

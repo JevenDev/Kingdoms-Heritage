@@ -93,7 +93,7 @@ public record KitDefinition(ResourceLocation id, String title, String descriptio
         return entries.stream().map(entry -> {
             ItemStack stack = decodeItem(ops, entry.item());
             if (EquipmentCompat.COSMETIC_ARMOR.equals(entry.inventory()) && stack.getCount() != 1) {
-                throw new HeritageException("item_count", "A cosmetic armor slot can hold only one item");
+                throw new HeritageException("cosmetic_armor_count", "A cosmetic armor slot can hold only one item");
             }
             return new StackEntry(entry.inventory(), entry.slot(), entry.index(), entry.cosmetic(), stack);
         }).toList();
@@ -108,7 +108,7 @@ public record KitDefinition(ResourceLocation id, String title, String descriptio
     public List<StackEntry> loadout(Player player, InventoryPolicy policy, List<KitShop.Pick> picks) {
         var fixed = decode(player.registryAccess());
         if (shop != null) return shop.loadout(player, policy, fixed, decodeOffers(player.registryAccess()), picks);
-        if (!picks.isEmpty()) throw new HeritageException("shop_offer", "This starter kit does not have a shop");
+        if (!picks.isEmpty()) throw new HeritageException("shop_missing", "This starter kit does not have a shop");
         return fixed;
     }
 

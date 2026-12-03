@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.function.IntFunction;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.GsonHelper;
 import net.minecraft.world.entity.player.Player;
@@ -24,7 +25,13 @@ public record KitShop(int budget, List<Offer> offers, List<Section> sections, in
     public static final int MAX_COLUMNS = 9;
     private static final int MAX_POINTS = 1_000_000;
 
-    public record Section(String id, String name, ResourceLocation icon) {}
+    public record Section(String id, String name, ResourceLocation icon, String nameKey) {
+        public Section(String id, String name, ResourceLocation icon) { this(id, name, icon, ""); }
+
+        public Component displayName() {
+            return nameKey.isEmpty() ? Component.literal(name) : Component.translatableWithFallback(nameKey, name);
+        }
+    }
     public record Position(int row, int column) {}
     public record Offer(JsonObject item, int cost, int limit, String section, Position position) {
         public Offer(JsonObject item, int cost, int limit, String section) { this(item, cost, limit, section, null); }
@@ -65,11 +72,12 @@ public record KitShop(int budget, List<Offer> offers, List<Section> sections, in
                     throw new IllegalArgumentException("Invalid or duplicate shop section ID: " + id);
                 }
                 String name = sectionText(section, "name", 120);
+                String nameKey = section.has("name_key") ? sectionText(section, "name_key", 256) : "";
                 String icon = sectionText(section, "icon", Integer.MAX_VALUE);
                 if (!icon.matches("(?:[a-z0-9_.-]+:)?[a-z0-9/._-]+")) {
                     throw new IllegalArgumentException("Invalid shop section item ID: " + icon);
                 }
-                sections.add(new Section(id, name, ResourceLocation.parse(icon)));
+                sections.add(new Section(id, name, ResourceLocation.parse(icon), nameKey));
             }
         }
         var offers = new ArrayList<Offer>();
@@ -128,6 +136,7 @@ public record KitShop(int budget, List<Offer> offers, List<Section> sections, in
                 var value = new JsonObject();
                 value.addProperty("id", section.id());
                 value.addProperty("name", section.name());
+                if (!section.nameKey().isEmpty()) value.addProperty("name_key", section.nameKey());
                 value.addProperty("icon", section.icon().toString());
                 tabs.add(value);
             }

@@ -585,11 +585,17 @@ public final class SelectionManager {
         String payload = json.toString();
         if (CatalogPayload.size(payload) > CatalogPayload.MAX_BYTES) {
             json.remove("error_component");
-            if (!error.getString().isEmpty()) json.addProperty("error", "Selection could not be prepared. Check the server log.");
+            if (!error.getString().isEmpty()) {
+                json.addProperty("error", "Selection could not be prepared. Check the server log.");
+                json.addProperty("error_key", "error.kingdomsheritage.preparation_log");
+            }
             for (var element : kits) {
                 var kit = element.getAsJsonObject();
                 kit.remove("problem_component");
-                if (!kit.get("problem").getAsString().isEmpty()) kit.addProperty("problem", "Invalid kit or unavailable equipment.");
+                if (!kit.get("problem").getAsString().isEmpty()) {
+                    kit.addProperty("problem", "Invalid kit or unavailable equipment.");
+                    kit.addProperty("problem_key", "error.kingdomsheritage.invalid_kit");
+                }
             }
             payload = json.toString();
         }

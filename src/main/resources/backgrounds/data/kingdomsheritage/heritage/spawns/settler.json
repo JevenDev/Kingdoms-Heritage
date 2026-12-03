@@ -11,8 +11,14 @@
   ],
   "target": "minecraft:village",
   "intro": {
-    "text": "You woke up in a {structure}...",
-    "subtitle": "... How did you get here?",
+    "text": {
+      "translate": "intro.kingdomsheritage.arrival_structure",
+      "fallback": "You woke up in a {structure}..."
+    },
+    "subtitle": {
+      "translate": "intro.kingdomsheritage.arrival_question",
+      "fallback": "... How did you get here?"
+    },
     "title_position": "left_center",
     "subtitle_position": "right_center",
     "title_coordinates": {

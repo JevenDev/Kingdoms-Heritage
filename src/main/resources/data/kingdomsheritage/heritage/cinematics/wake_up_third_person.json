@@ -1,5 +1,8 @@
 {
-  "text": "Wake up",
+  "text": {
+    "translate": "intro.kingdomsheritage.wake_up",
+    "fallback": "Wake up"
+  },
   "title": true,
   "animation": "immediate",
   "black_hold_ticks": 2,
